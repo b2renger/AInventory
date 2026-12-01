@@ -19,8 +19,9 @@ const DEV_PROXY_HOSTS = ['api.notion.com'];
 const FORWARDED_HEADERS = ['authorization', 'content-type', 'accept', 'notion-version'];
 
 /**
- * Local stand-in for proxy/cloudflare-worker.js, so Notion sync works with
- * `npm run dev` and `npm run preview` without deploying anything.
+ * Local stand-in for proxy/cloudflare-worker.js, for trying the optional
+ * proxy route with `npm run dev` or `npm run preview`. Notion sync does not
+ * need it: the app calls Notion directly by default.
  *
  * Same calling convention as the Worker: /api/proxy/?https://api.notion.com/v1/...
  * The body is passed through as raw bytes, which is what lets the photo

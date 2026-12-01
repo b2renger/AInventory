@@ -29,7 +29,7 @@ export const NotionSyncModal: React.FC<NotionSyncModalProps> = ({ items, setting
   const [progress, setProgress] = useState<{ done: number; total: number; message: string } | null>(null);
   const [report, setReport] = useState<SyncReport | null>(null);
 
-  const configured = Boolean(keys.notion && settings.notionProxyUrl);
+  const configured = Boolean(keys.notion);
 
   const load = async () => {
     setLoading(true);
@@ -104,14 +104,7 @@ export const NotionSyncModal: React.FC<NotionSyncModalProps> = ({ items, setting
         <div className="space-y-4 p-4 text-sm text-slate-700 dark:text-slate-200">
           {!configured ? (
             <div>
-              <p>
-                {!keys.notion && !settings.notionProxyUrl
-                  ? 'Two things are missing: your Notion API token, and a proxy URL.'
-                  : !keys.notion
-                    ? 'Your Notion API token is missing.'
-                    : 'A proxy URL is missing. Notion refuses calls made directly from a web page.'}{' '}
-                Settings explains how to get each one and has a button to test them.
-              </p>
+              <p>Your Notion API token is missing. Settings explains how to get one and has a button to test it.</p>
               <button onClick={onOpenSettings} className="mt-3 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 font-semibold text-white dark:text-slate-900">
                 Open Settings
               </button>

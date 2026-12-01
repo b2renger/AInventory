@@ -11,9 +11,8 @@ export function isLocalHost(): boolean {
  * Fetches a URL through a prefix-style CORS proxy: the target URL is appended
  * to the proxy URL as-is (see proxy/cloudflare-worker.js).
  *
- * The published site is static, so there is no proxy by default. An empty
- * `proxyUrl` means a direct browser request, which only succeeds for services
- * that allow cross-origin calls. Notion does not.
+ * An empty `proxyUrl` means a direct browser request, which is the default:
+ * Notion's API answers cross-origin calls. The proxy is a fallback.
  */
 export async function proxyFetch(targetUrl: string, init?: RequestInit, proxyUrl?: string): Promise<Response> {
   const chosen = (proxyUrl ?? '').trim();

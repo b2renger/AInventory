@@ -41,6 +41,7 @@ export interface Settings {
   autoResearch: boolean;
   analysisMaxSide: number;
   thumbMaxSide: number;
+  /** Optional relay for Notion calls. Empty: the browser calls Notion directly. */
   notionProxyUrl: string;
   notionDatabaseId: string;
   /** Add quantities to a Notion row with the same brand and model instead of creating a second row. */
@@ -197,8 +198,8 @@ export function loadSettings(): Settings {
   s.analysisMaxSide = clamp(s.analysisMaxSide, 512, 2048, DEFAULT_SETTINGS.analysisMaxSide);
   s.thumbMaxSide = clamp(s.thumbMaxSide, 96, 640, DEFAULT_SETTINGS.thumbMaxSide);
   s.currency = String(s.currency || 'EUR').toUpperCase().slice(0, 3);
-  // The dev server ships its own proxy, so local runs work with no setup.
-  if (!s.notionProxyUrl && isLocalHost()) s.notionProxyUrl = LOCAL_PROXY;
+  // The dev server's proxy does not exist on the published site.
+  if (s.notionProxyUrl === LOCAL_PROXY && !isLocalHost()) s.notionProxyUrl = '';
   return s;
 }
 

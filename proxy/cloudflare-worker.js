@@ -1,10 +1,11 @@
 /**
  * Private CORS proxy for AInventory, as a Cloudflare Worker.
  *
- * Why it exists: the published app is a static site, and Notion's API refuses
- * calls made directly from a browser, so syncing needs a small relay. This
- * Worker is that relay, running on your own free Cloudflare account, so your
- * Notion token never passes through someone else's proxy.
+ * Optional. The app calls Notion's API directly from the browser, and that is
+ * all most setups need. This Worker is a fallback for the cases where the
+ * direct call does not get through (a network that blocks api.notion.com, or
+ * a browser that refuses it). It runs on your own free Cloudflare account, so
+ * your Notion token never passes through someone else's proxy.
  *
  * Request bodies are forwarded as raw bytes, which is what lets the photo
  * upload (multipart/form-data) through.
@@ -13,7 +14,7 @@
  *  - only pages served from ALLOWED_ORIGINS may use it;
  *  - it only forwards to ALLOWED_HOSTS.
  *
- * Setup: see README.md ("Notion"). In the app, set the proxy URL
+ * Setup: see docs/SETUP.md ("Optional proxy"). In the app, set the proxy URL
  * to  https://<your-worker>.workers.dev/?
  */
 

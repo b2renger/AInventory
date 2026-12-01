@@ -152,7 +152,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
   const geminiOptions = Array.from(new Set([draft.geminiModel, ...(geminiModels.length ? geminiModels : GEMINI_FALLBACK_MODELS)])).filter(Boolean);
 
   const proxyPresets = [
-    { label: 'None (Notion sync will not work)', value: '' },
+    { label: 'None: call Notion directly (default)', value: '' },
     { label: 'Your own Cloudflare Worker (set the URL below)', value: WORKER_PLACEHOLDER },
     ...(local ? [{ label: 'Built-in local proxy (npm run dev)', value: LOCAL_PROXY }] : []),
   ];
@@ -454,7 +454,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
               <li>In Notion’s Developer portal, create a <strong>New connection</strong> with the authentication method <strong>API token</strong> (workspace owners only).</li>
               <li>In its <strong>Configuration</strong> tab, allow reading, updating and inserting content, and copy the API token.</li>
               <li>Open your table, then <strong>•••</strong> &gt; <strong>Connections</strong> &gt; <strong>Add connection</strong>, and pick your connection. Without this the token works but sees no table.</li>
-              <li>Paste the token here, set the proxy below, and press the test button.</li>
+              <li>Paste the token here and press the test button.</li>
             </ol>
 
             <label htmlFor="notion-key" className={labelClass}>Notion API token</label>
@@ -470,56 +470,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
               placeholder="ntn_… (older tokens start with secret_)"
               className={input}
             />
-            <p className={hint}>Sent only to Notion, through the proxy below. Sync needs that proxy.</p>
+            <p className={hint}>
+              Sent only to Notion, straight from this browser{draft.notionProxyUrl.trim() ? ' through the proxy set below' : ''}. No proxy is needed.
+            </p>
             <HelpLinks links={[
               { label: 'Developer portal (Notion)', href: 'https://app.notion.com/developers/connections' },
               { label: 'Notion’s own instructions', href: 'https://developers.notion.com/guides/connections-and-tokens/internal-connections' },
               { label: 'Step-by-step guide', href: guideUrl('notion') },
             ]} />
-          </div>
-
-          {/* ---------------- Proxy ---------------- */}
-          <div className={card}>
-            <h3 className={cardTitle}>Proxy for Notion</h3>
-
-            <label htmlFor="proxy-preset" className={labelClass}>Proxy service</label>
-            <select
-              id="proxy-preset"
-              value={proxyPresetValue}
-              onChange={(e) => {
-                if (e.target.value !== 'custom') setProxy(e.target.value);
-              }}
-              className={`${input} mb-3`}
-            >
-              {proxyPresets.map((p) => (
-                <option key={p.value} value={p.value}>{p.label}</option>
-              ))}
-              <option value="custom">Custom URL…</option>
-            </select>
-
-            <label htmlFor="proxy-url" className={labelClass}>Proxy URL</label>
-            <input id="proxy-url" type="text" value={draft.notionProxyUrl} onChange={(e) => setProxy(e.target.value)} placeholder="No proxy" className={input} />
-            <p className={hint}>
-              Notion’s API refuses calls made directly from a web page, so syncing needs a relay you trust: your Notion token passes through it. The repository includes a small private one, <code className={code}>proxy/cloudflare-worker.js</code>, to run on your own free Cloudflare account. It only accepts requests from your copy of the app and only forwards to Notion. Analysing photos works without it.
-            </p>
-            <ul className="mt-2 list-disc pl-5 space-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <li>The URL is the Worker’s address followed by <code className={code}>/?</code>, for example <code className={code}>{WORKER_PLACEHOLDER}</code></li>
-              <li>In the Worker, <code className={code}>ALLOWED_ORIGINS</code> must contain exactly this page’s origin: <code className={code}>{origin}</code></li>
-              <li>The Worker made for AI Bookmark Manager also allows Notion, so the same URL works here if it allows this origin.</li>
-              {local && <li>Running locally, the built-in proxy <code className={code}>{LOCAL_PROXY}</code> needs no setup.</li>}
-            </ul>
-            <HelpLinks links={[
-              { label: 'Set up your own proxy (guide)', href: guideUrl('your-own-proxy') },
-              { label: 'Cloudflare dashboard', href: 'https://dash.cloudflare.com' },
-              { label: 'The Worker’s code', href: 'https://github.com/b2renger/AInventory/blob/main/proxy/cloudflare-worker.js' },
-            ]} />
 
             <div className={`mt-4 ${divider}`}>
               <TestButton label="Test the Notion connection" busyLabel="Testing the connection…" state={notionTest} onRun={runNotionTest} />
               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                Checks three things in order and says which one fails: the proxy answers, Notion accepts the token, and the connection can see at least one table. It reads only; nothing is written to Notion.
+                Checks three things in order and says which one fails: Notion can be reached, it accepts the token, and the connection can see at least one table. It reads only; nothing is written to Notion.
               </p>
             </div>
+
+            <details className={`mt-4 ${divider}`} open={Boolean(draft.notionProxyUrl.trim())}>
+              <summary className="cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-300">Optional: use a proxy</summary>
+              <p className={hint}>
+                Leave this empty unless the test above cannot reach Notion (a network that blocks it, for example). A proxy relays the calls, so your Notion token passes through it: only use one you run yourself. The repository includes a small private one, <code className={code}>proxy/cloudflare-worker.js</code>, for your own free Cloudflare account.
+              </p>
+
+              <label htmlFor="proxy-preset" className={`${labelClass} mt-3`}>Proxy service</label>
+              <select
+                id="proxy-preset"
+                value={proxyPresetValue}
+                onChange={(e) => {
+                  if (e.target.value !== 'custom') setProxy(e.target.value);
+                }}
+                className={`${input} mb-3`}
+              >
+                {proxyPresets.map((p) => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
+                <option value="custom">Custom URL…</option>
+              </select>
+
+              <label htmlFor="proxy-url" className={labelClass}>Proxy URL</label>
+              <input id="proxy-url" type="text" value={draft.notionProxyUrl} onChange={(e) => setProxy(e.target.value)} placeholder="No proxy: call Notion directly" className={input} />
+              <ul className="mt-2 list-disc pl-5 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <li>The URL is the Worker’s address followed by <code className={code}>/?</code>, for example <code className={code}>{WORKER_PLACEHOLDER}</code></li>
+                <li>In the Worker, <code className={code}>ALLOWED_ORIGINS</code> must contain exactly this page’s origin: <code className={code}>{origin}</code></li>
+                {local && <li>Running locally, the built-in proxy <code className={code}>{LOCAL_PROXY}</code> needs no setup.</li>}
+              </ul>
+              <HelpLinks links={[
+                { label: 'Set up your own proxy (guide)', href: guideUrl('optional-proxy') },
+                { label: 'The Worker’s code', href: 'https://github.com/b2renger/AInventory/blob/main/proxy/cloudflare-worker.js' },
+              ]} />
+            </details>
           </div>
         </div>
 

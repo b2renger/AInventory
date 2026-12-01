@@ -6,9 +6,10 @@ import { CATEGORIES, CONDITIONS, Item, NotionDatabase, itemLabel } from '../type
 /**
  * Notion sync, ported from the bookmark manager's services/notionService.ts.
  *
- * Notion's API refuses calls made directly from a browser, so every request
- * goes through the proxy set in Settings (proxy/cloudflare-worker.js, or the
- * dev server's own proxy when running locally).
+ * Calls go straight from the browser to api.notion.com, as in the bookmark
+ * manager: Notion's API answers cross-origin requests. A proxy can still be
+ * set in Settings as a fallback (a network that blocks Notion, or a browser
+ * that refuses the direct call); it is not needed otherwise.
  *
  * Photos: a Notion file is either a public HTTPS link or an upload. A base64
  * string cannot be stored as an image, so the small thumbnail is sent through
@@ -30,8 +31,11 @@ export class NotionError extends Error {
   }
 }
 
-const NO_PROXY_MESSAGE =
-  "Could not reach Notion. Its API does not accept direct browser calls, so a proxy is required: set one under Settings > Notion (your own Cloudflare Worker, or run the app with npm run dev).";
+function unreachableMessage(proxyUrl: string): string {
+  return proxyUrl
+    ? 'Could not reach Notion through the proxy. Check the proxy URL in Settings, or clear it to call Notion directly.'
+    : 'Could not reach Notion from this browser. Check your connection. If it keeps failing, an optional proxy can be set in Settings > Notion.';
+}
 
 async function notionRequest(
   endpoint: string,
@@ -54,7 +58,7 @@ async function notionRequest(
         init.proxyUrl,
       );
     } catch {
-      throw new NotionError(NO_PROXY_MESSAGE);
+      throw new NotionError(unreachableMessage(init.proxyUrl));
     }
     const text = await response.text();
     await sleep(PACE_MS);

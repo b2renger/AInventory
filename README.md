@@ -55,9 +55,9 @@ There is no in-browser model. Reading a part number off a label and returning a 
 - in the Developer portal, open the connection's **Content access** tab, select **Edit access** and tick the table; or
 - open the table in Notion, select **•••** (top right) > **Connections** > **+ Add connection**, and pick your connection.
 
-**4. Set up the proxy.** Notion's API refuses calls made directly from a browser, so a relay is required. Deploy `proxy/cloudflare-worker.js` as a Cloudflare Worker and edit `ALLOWED_ORIGINS` to match where you host the app. If you already run the bookmark manager's Worker, it allows `api.notion.com` too and can be reused as is.
+**4. Connect the app.** In **Settings > Notion**, paste the token and press **Test the Notion connection**. Then **Export > Sync to Notion**, choose the table, press **Sync**.
 
-**5. Connect the app.** In **Settings > Notion**, paste the token and the Worker's address ending in `/?`. Then **Export > Sync to Notion**, choose the table, press **Sync**.
+The app calls Notion's API straight from your browser, so no proxy is needed. `proxy/cloudflare-worker.js` is an optional fallback for networks where the direct call does not get through; see [docs/SETUP.md](docs/SETUP.md#optional-proxy).
 
 The app adds the columns it needs: Brand, Model, Category, Quantity, Tags, Description, Documentation, Product page, Unit price, Currency, Price source, Price date, Location, Condition, Serial, Notes, Confidence, Photo, Added. A column that already exists under one of these names with another type is left alone and reported.
 
@@ -71,7 +71,7 @@ Photos are saved before any analysis starts, so nothing is lost if you leave. An
 
 ## Privacy
 
-- Keys are stored in this browser's `localStorage` and sent only to their own service (the AI key to its provider, the Notion token to Notion through your proxy).
+- Keys are stored in this browser's `localStorage` and sent only to their own service (the AI key to its provider, the Notion token to Notion).
 - Items and photos are stored in this browser's IndexedDB. Use **Export > JSON backup** to keep a copy or move to another device.
 - Photos are sent to the AI provider you chose. Free Gemini usage falls under Google's unpaid-use terms.
 
@@ -84,7 +84,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:3000. The dev server includes a local Notion proxy at `/api/proxy/?`, used automatically.
+Then open http://localhost:3000.
 
 ## Deploy
 
@@ -103,4 +103,4 @@ In the repository settings, set **Pages > Source** to **GitHub Actions**, then p
 | `services/prompt.ts`, `services/json.ts` | Prompts, parsing and URL checks |
 | `lib/background.ts`, `public/sw-background.js` | Keep-alive, notifications, wake lock |
 | `services/notion.ts` | Table layout, photo upload, sync |
-| `proxy/cloudflare-worker.js` | Your private Notion relay |
+| `proxy/cloudflare-worker.js` | Optional private relay for Notion |

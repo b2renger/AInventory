@@ -106,18 +106,14 @@ export async function testWebSearch(settings: Settings, keys: Keys): Promise<Tes
 }
 
 // ---------------------------------------------------------------------------
-// Notion: proxy, then token, then access
+// Notion: reachable, then token, then access
 // ---------------------------------------------------------------------------
 
 export async function testNotion(token: string, proxyUrl: string): Promise<TestResult> {
   if (!token) return { ok: false, message: 'Paste your Notion API token first.' };
-  if (!proxyUrl) {
-    return {
-      ok: false,
-      message: 'Set a proxy URL first. Notion’s API refuses calls made directly from a web page, so the token cannot be tested without one.',
-    };
-  }
-  const shape = /[?=]$/.test(proxyUrl)
+  const viaProxy = Boolean(proxyUrl);
+  const route = viaProxy ? 'The proxy works' : 'This browser reaches Notion directly';
+  const shape = !viaProxy || /[?=]$/.test(proxyUrl)
     ? ''
     : ' The proxy URL should end with “/?” (for example https://something.workers.dev/?).';
 
@@ -135,7 +131,9 @@ export async function testNotion(token: string, proxyUrl: string): Promise<TestR
   } catch {
     return {
       ok: false,
-      message: `Could not reach the proxy. Check its address, and that ALLOWED_ORIGINS in the Worker contains exactly ${origin()} (a proxy that does not allow this site looks like a network failure from here).${shape}`,
+      message: viaProxy
+        ? `Could not reach the proxy. Check its address, and that ALLOWED_ORIGINS in the Worker contains exactly ${origin()} (a proxy that does not allow this site looks like a network failure from here). Or clear the proxy URL to call Notion directly.${shape}`
+        : 'Could not reach Notion from this browser. Check your connection and any content blocker. If the direct call keeps failing here, set the optional proxy below.',
     };
   }
 
@@ -150,7 +148,7 @@ export async function testNotion(token: string, proxyUrl: string): Promise<TestR
   // Our Worker signs its own refusals, so they are not mistaken for Notion's.
   if (data && typeof data.source === 'string' && /proxy/i.test(data.source)) {
     const hint = response.status === 403 && /origin|own app/i.test(String(data.error))
-      ? ` Add ${origin()} to ALLOWED_ORIGINS in the Worker and deploy it again.`
+      ? ` Add ${origin()} to ALLOWED_ORIGINS in the Worker and deploy it again, or clear the proxy URL to call Notion directly.`
       : '';
     return {
       ok: false,
@@ -162,16 +160,18 @@ export async function testNotion(token: string, proxyUrl: string): Promise<TestR
     if (response.status === 401) {
       return {
         ok: false,
-        message: 'The proxy works, but Notion rejected the token. Copy the API token again from the connection’s Configuration tab in Notion’s Developer portal.',
+        message: `${route}, but Notion rejected the token. Copy the API token again from the connection’s Configuration tab in Notion’s Developer portal.`,
       };
     }
-    return { ok: false, message: `The proxy works, but Notion answered ${response.status}: ${data.message || data.code}.` };
+    return { ok: false, message: `${route}, but Notion answered ${response.status}: ${data.message || data.code}.` };
   }
 
   if (!response.ok || !Array.isArray(data?.results)) {
     return {
       ok: false,
-      message: `The proxy URL answered with something that is not Notion (status ${response.status}). Check the address.${shape}`,
+      message: viaProxy
+        ? `The proxy URL answered with something that is not Notion (status ${response.status}). Check the address.${shape}`
+        : `Notion answered with something unexpected (status ${response.status}).`,
     };
   }
 
@@ -179,12 +179,12 @@ export async function testNotion(token: string, proxyUrl: string): Promise<TestR
   if (titles.length === 0) {
     return {
       ok: false,
-      message: 'The proxy works and Notion accepted the token, but the connection cannot see any table yet. In Notion, open your table, then ••• > Connections > Add connection, and pick your connection.',
+      message: `${route} and Notion accepted the token, but the connection cannot see any table yet. In Notion, open your table, then ••• > Connections > Add connection, and pick your connection.`,
     };
   }
   const shown = titles.slice(0, 4).map((t) => `“${t}”`).join(', ');
   return {
     ok: true,
-    message: `Success. The proxy works, Notion accepted the token, and it can see ${titles.length} table${titles.length === 1 ? '' : 's'}: ${shown}${titles.length > 4 ? '…' : ''}.`,
+    message: `Success. ${route}, Notion accepted the token, and it can see ${titles.length} table${titles.length === 1 ? '' : 's'}: ${shown}${titles.length > 4 ? '…' : ''}.`,
   };
 }

@@ -2,7 +2,7 @@
 
 Everything is configured in the app under **Settings**. Keys are saved in your browser only, and each one is sent only to its own service.
 
-You need **one** AI option to analyse photos. Gemini is the quickest and the only one that searches the web by itself. Notion is optional and needs a proxy.
+You need **one** AI option to analyse photos. Gemini is the quickest and the only one that searches the web by itself. Notion is optional and needs only a token.
 
 - [Google Gemini](#google-gemini)
 - [Groq](#groq)
@@ -12,7 +12,7 @@ You need **one** AI option to analyse photos. Gemini is the quickest and the onl
 - [LM Studio](#lm-studio)
 - [Jina Search](#jina-search)
 - [Notion](#notion)
-- [Your own proxy](#your-own-proxy)
+- [Optional proxy](#optional-proxy)
 - [The test buttons](#the-test-buttons)
 
 ## Google Gemini
@@ -79,7 +79,7 @@ The brand and model of each object are sent to jina.ai. Choose **None** to avoid
 
 ## Notion
 
-Notion sync needs [your own proxy](#your-own-proxy): Notion's API refuses calls made directly from a web page.
+The app calls Notion's API straight from your browser. All it needs is a token and access to one table.
 
 **1. Create the table.** In Notion, create a new page and, under **Get started with**, select **Table** (it may sit behind **•••**). Name it, for example "Inventory". Leave it empty: the app adds its columns on the first sync.
 
@@ -99,31 +99,27 @@ Notion's own instructions: <https://developers.notion.com/guides/connections-and
 
 Without this step the token works but sees no table.
 
-**4. Connect the app.** In **Settings > Notion**, paste the token. In **Proxy for Notion**, set your proxy URL. Tap **Test the Notion connection**.
+**4. Connect the app.** In **Settings > Notion**, paste the token and tap **Test the Notion connection**.
 
 **5. Sync.** **Export > Sync to Notion**, choose the table, press **Sync**.
 
 The columns the app adds: Brand, Model, Category, Quantity, Tags, Description, Documentation, Product page, Unit price, Currency, Price source, Price date, Location, Condition, Serial, Notes, Confidence, Photo, Added. A column that already exists under one of these names with another type is left alone and reported.
 
-## Your own proxy
+## Optional proxy
 
-Needed only for **Notion sync**. Analysing photos works without it.
+You normally do not need this. The app calls Notion directly, as AI Bookmark Manager does.
 
-Public CORS proxies are not a good fit here: your Notion token would pass through a third party. The repository includes a small private proxy you run on your own free Cloudflare account. It only accepts requests from your copy of the app and only forwards to Notion.
-
-If you already run the proxy from AI Bookmark Manager, it allows Notion too: reuse its URL, provided its `ALLOWED_ORIGINS` contains the origin you use AInventory from.
+A proxy is a fallback for the case where **Test the Notion connection** reports that Notion cannot be reached from your browser, for example on a network that blocks it. Because your Notion token passes through the proxy, only use one you run yourself. The repository includes a small private one for your own free Cloudflare account. It only accepts requests from your copy of the app and only forwards to Notion.
 
 1. Create a free account at <https://dash.cloudflare.com>.
 2. Go to **Workers & Pages**, create a new **Worker**, and deploy the default "Hello World" one.
 3. Open its code editor, delete the sample code, and paste the contents of [`proxy/cloudflare-worker.js`](../proxy/cloudflare-worker.js).
 4. At the top of the file, check `ALLOWED_ORIGINS`. It must contain the origin of the site you use the app from, which Settings shows, for example `https://b2renger.github.io` (no path, no trailing slash).
 5. Deploy. Copy the Worker's address, which looks like `https://something.your-name.workers.dev`.
-6. In the app: **Settings > Proxy for Notion**, set the proxy URL to that address followed by `/?`, for example `https://something.your-name.workers.dev/?`.
+6. In the app: **Settings > Notion > Optional: use a proxy**, set the proxy URL to that address followed by `/?`.
 7. Tap **Test the Notion connection**.
 
-Cloudflare's own documentation for this kind of Worker: <https://developers.cloudflare.com/workers/examples/cors-header-proxy/>.
-
-When running the app locally with `npm run dev`, a built-in proxy is available at `/api/proxy/?` and is selected automatically.
+When running the app locally with `npm run dev`, a built-in proxy is available at `/api/proxy/?`.
 
 ## The test buttons
 
@@ -134,4 +130,4 @@ Each test makes one real request with the values typed in Settings, before you s
 | **Load list** | Asks the service for its models. | Wrong key, wrong endpoint URL, or a local server that does not allow this site. |
 | **Test the model with a photo** | Sends a small generated picture of a label and checks the model reads the code on it. | The model does not accept images, or the key cannot use it. |
 | **Test the web search** | Gemini: looks up "Arduino Uno R3" and checks Google Search really answered. Other providers: runs one Jina search. | Search is not included with your key or model, or the Jina key is missing or empty. |
-| **Test the Notion connection** | Checks, in order: the proxy answers, Notion accepts the token, the connection sees a table. Reads only. | The message says which of the three failed and what to change. |
+| **Test the Notion connection** | Checks, in order: Notion can be reached, it accepts the token, the connection sees a table. Reads only. | The message says which of the three failed and what to change. |
