@@ -40,7 +40,7 @@ There is no in-browser model. Reading a part number off a label and returning a 
 
 ### Notion
 
-**1. Create the table.** In Notion, create a page, type `/table` and choose a full-page table (a database). Name it, for example "Inventory". Leave it empty: the app adds its columns on the first sync.
+**1. Create the table.** In Notion, create a new page and, under **Get started with**, select **Table** (it may sit behind **•••**). Name it, for example "Inventory". Leave it empty: the app adds its columns on the first sync.
 
 **2. Create a token.** You must be a Workspace Owner.
 
