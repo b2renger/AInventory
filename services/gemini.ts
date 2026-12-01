@@ -228,7 +228,7 @@ export interface ResearchOutcome {
   modelUsed?: string;
 }
 
-type Identity = Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>;
+export type Identity = Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>;
 
 async function researchWithModel(identity: Identity, settings: Settings, apiKey: string, model: string): Promise<Omit<ResearchOutcome, 'modelUsed'>> {
   const modes = settings.useSearch ? [...SEARCH_MODES, OFFLINE_MODE] : [OFFLINE_MODE];

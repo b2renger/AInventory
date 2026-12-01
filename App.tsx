@@ -7,9 +7,11 @@ import { NotionSyncModal } from './components/NotionSyncModal';
 import { PwaControls } from './components/PwaControls';
 import { PreparedPhoto, imageUrlLoads, preparePhoto } from './lib/image';
 import { clearItems, deleteItem, loadItems, requestPersistence, saveItem, saveItems } from './lib/store';
-import { MAX_PHOTOS_PER_ITEM, identifyItem, researchItem } from './services/gemini';
+import { batchIsActive, beginBatch, endBatch } from './lib/background';
+import * as ai from './services/ai';
+import { MAX_PHOTOS_PER_ITEM } from './services/gemini';
 import { downloadFile, exportFilename, fromJson, toCsv, toJson } from './services/export';
-import { Keys, Settings, loadKeys, loadSettings, saveKeys, saveSettings } from './services/settings';
+import { Keys, Settings, loadKeys, loadSettings, providerProblem, saveKeys, saveSettings } from './services/settings';
 import { Item, ItemStatus, itemLabel, newItem } from './types';
 
 const THEME_KEY = 'ainventory-theme';
@@ -106,6 +108,8 @@ const App: React.FC = () => {
   const running = useRef(0);
   /** Items that already have a job waiting or running. */
   const scheduled = useRef(new Set<string>());
+  /** Counts for the batch in progress, for the background notification. */
+  const batch = useRef({ total: 0, done: 0, failed: 0 });
 
   const pump = useCallback(() => {
     while (running.current < CONCURRENCY && jobs.current.length > 0) {
@@ -116,6 +120,7 @@ const App: React.FC = () => {
         running.current--;
         setActiveJobs(running.current + jobs.current.length);
         pump();
+        if (running.current === 0 && jobs.current.length === 0) endBatch();
       });
     }
   }, []);
@@ -125,7 +130,7 @@ const App: React.FC = () => {
       const item = patchItem(id, { status: 'researching', errorMessage: undefined, errorStage: undefined });
       if (!item) return;
       try {
-        const outcome = await researchItem(item, settingsRef.current, keysRef.current.gemini);
+        const outcome = await ai.research(item, settingsRef.current, keysRef.current);
         const r = outcome.research;
         // A picture link is only worth keeping if it actually serves a picture.
         const imageUrl = r.imageUrl && (await imageUrlLoads(r.imageUrl)) ? r.imageUrl : '';
@@ -161,7 +166,7 @@ const App: React.FC = () => {
       const item = patchItem(id, { status: 'identifying', errorMessage: undefined, errorStage: undefined });
       if (!item) return;
       try {
-        const { identification, modelUsed } = await identifyItem(item, settingsRef.current, keysRef.current.gemini);
+        const { identification, modelUsed } = await ai.identify(item, settingsRef.current, keysRef.current);
         const updated = patchItem(id, { ...identification, status: 'review', modelUsed });
         // Brand and model read on the object: nothing for the user to correct.
         const confident = identification.confidence === 'high' && identification.brand && identification.model;
@@ -177,11 +182,19 @@ const App: React.FC = () => {
     (id: string, step: 'identify' | 'research') => {
       if (scheduled.current.has(id)) return;
       scheduled.current.add(id);
+      if (!batchIsActive()) {
+        batch.current = { total: 0, done: 0, failed: 0 };
+        beginBatch(() => ({ ...batch.current, toCheck: itemsRef.current.filter((i) => i.status === 'review').length }));
+      }
+      batch.current.total++;
       jobs.current.push(async () => {
         try {
           await (step === 'identify' ? identify(id) : research(id));
         } finally {
           scheduled.current.delete(id);
+          const after = itemsRef.current.find((i) => i.id === id);
+          if (after?.status === 'error') batch.current.failed++;
+          else batch.current.done++;
         }
       });
       pump();
@@ -189,9 +202,9 @@ const App: React.FC = () => {
     [identify, research, pump],
   );
 
-  /** Starts every item that is waiting, provided there is a key to do it with. */
+  /** Starts every item that is waiting, provided the provider is ready to run. */
   const processWaiting = useCallback(() => {
-    if (!keysRef.current.gemini) return;
+    if (providerProblem(settingsRef.current, keysRef.current)) return;
     // Oldest first.
     for (const item of [...itemsRef.current].reverse()) {
       if (item.status === 'queued') enqueue(item.id, 'identify');
@@ -208,6 +221,7 @@ const App: React.FC = () => {
         // A step that was running when the app closed never finished: put the
         // item back where that step starts.
         const interrupted: Item[] = [];
+        const researchAgain: string[] = [];
         const restored = stored.map((raw) => {
           const item = { ...newItem([], ''), ...raw };
           if (item.status === 'identifying') {
@@ -216,13 +230,18 @@ const App: React.FC = () => {
           } else if (item.status === 'researching') {
             item.status = 'review';
             interrupted.push(item);
+            researchAgain.push(item.id);
           }
           return item;
         });
         commit(restored);
         if (interrupted.length > 0) saveItems(interrupted).catch(reportStorageError);
         setLoaded(true);
+        // Carry on where the last session stopped.
         processWaiting();
+        if (!providerProblem(settingsRef.current, keysRef.current)) {
+          for (const id of researchAgain.reverse()) enqueue(id, 'research');
+        }
       })
       .catch((err) => {
         reportStorageError(err);
@@ -433,6 +452,7 @@ const App: React.FC = () => {
 
   const totalUnits = useMemo(() => items.reduce((sum, item) => sum + (item.status === 'queued' || item.status === 'identifying' ? 0 : item.quantity), 0), [items]);
   const waiting = items.filter((i) => i.status === 'queued').length;
+  const problem = providerProblem(settings, keys);
 
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100">
@@ -449,10 +469,10 @@ const App: React.FC = () => {
       />
 
       <main className="container mx-auto max-w-3xl px-4 py-5 pb-28 space-y-4">
-        {!keys.gemini && (
+        {problem && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950 dark:border-amber-800 p-3 text-sm text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Add your Gemini API key to analyse photos.
+              {problem}
               {waiting > 0 && ` ${waiting} photo${waiting === 1 ? ' is' : 's are'} waiting.`}
             </span>
             <button onClick={() => setShowSettings(true)} className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 font-semibold text-white dark:text-slate-900">

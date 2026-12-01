@@ -115,7 +115,7 @@ export default defineConfig({
       manifest: {
         name: 'AInventory',
         short_name: 'AInventory',
-        description: 'Photograph your gear, let Gemini identify and document it, and sync the inventory to Notion.',
+        description: 'Photograph your gear, let an AI model identify and document it, and sync the inventory to Notion.',
         theme_color: '#171717',
         background_color: '#171717',
         display: 'standalone',
@@ -134,6 +134,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: 'index.html',
+        // Keep-alive and notification handling (public/sw-background.js).
+        importScripts: ['sw-background.js'],
         runtimeCaching: [
           {
             // Styling is loaded from the Tailwind CDN; keep a copy for offline starts.

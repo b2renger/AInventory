@@ -1,4 +1,5 @@
 import { CATEGORIES, Item } from '../types';
+import { SearchResult } from './search';
 import { OutputLanguage } from './settings';
 
 /**
@@ -62,20 +63,32 @@ JSON keys: "name", "brand", "model", "category", "quantity", "quantityNote", "vi
 // Step 2: research
 // ---------------------------------------------------------------------------
 
+/** What each field must hold. Shared by both ways of doing the research. */
+const RESEARCH_FIELD_RULES = `- "documentationUrl": the manufacturer's manual, datasheet or documentation page. Prefer the manufacturer's own site, then a well-known distributor.
+- "productUrl": the manufacturer's product page, or a major retailer's page for this exact model.
+- "priceAmount": the current price of ONE new unit as shown in what you found, as a plain number in the requested currency. If only another currency is shown, return that amount and put its code in "priceCurrency". If the product is discontinued or no price is shown, return null. Never estimate.
+- "priceSourceUrl": the page the price comes from. Required whenever "priceAmount" is not null.
+- "imageUrl": a direct link to a product picture (ending in .jpg, .png or .webp) from the manufacturer or a retailer, if you saw one. Otherwise empty.
+- "description": two or three factual sentences: what it is, its key specifications (power, resolution, channels, connectors, voltage...), and what it is used for. No marketing tone.
+- "tags": 3 to 6 short lower-case keywords useful for filtering an inventory (type, protocol, connector, use). No brand names.
+- "match": "exact" if what you found is about this exact model; "similar" if you only found a close variant or the product family; "none" if you found nothing reliable. With "none", leave URLs empty and the price null, and describe only what the given identity itself states.
+- Reply with a single JSON object and nothing else.`;
+
+/** For a model that searches the web itself (Gemini with Google Search). */
 export const RESEARCH_SYSTEM_PROMPT = `You complete an inventory record for one piece of technical equipment by looking it up on the web.
 
 Rules:
 - Search for the exact brand and model given. Use ONLY what the search results and pages you opened say. Do not fill gaps from memory.
 - Every URL you return must be one you actually saw in the results or opened. If you did not find one, return an empty string. Never build a URL from a pattern.
-- "documentationUrl": the manufacturer's manual, datasheet or documentation page. Prefer the manufacturer's own site, then a well-known distributor.
-- "productUrl": the manufacturer's product page, or a major retailer's page for this exact model.
-- "priceAmount": the current price of ONE new unit as shown on a page you found, as a plain number in the requested currency. If only another currency is shown, return that amount and put its code in "priceCurrency". If the product is discontinued or no price is shown, return null. Never estimate.
-- "priceSourceUrl": the page the price comes from. Required whenever "priceAmount" is not null.
-- "imageUrl": a direct link to a product picture (ending in .jpg, .png or .webp) from the manufacturer or a retailer, if you saw one. Otherwise empty.
-- "description": two or three factual sentences: what it is, its key specifications (power, resolution, channels, connectors, voltage...), and what it is used for. No marketing tone.
-- "tags": 3 to 6 short lower-case keywords useful for filtering an inventory (type, protocol, connector, use). No brand names.
-- "match": "exact" if the pages are about this exact model; "similar" if you only found a close variant or the product family; "none" if you found nothing reliable. With "none", leave URLs empty and the price null, and describe only what the given identity itself states.
-- Reply with a single JSON object and nothing else.`;
+${RESEARCH_FIELD_RULES}`;
+
+/** For a model that cannot search: the results are handed to it in the prompt. */
+export const RESEARCH_FROM_RESULTS_SYSTEM_PROMPT = `You complete an inventory record for one piece of technical equipment from a list of web search results.
+
+Rules:
+- Use ONLY what the search results in the message say. Do not fill gaps from memory.
+- Every URL you return must be copied exactly from the "URL" line of one of the results. If none fits, return an empty string. Never build a URL from a pattern.
+${RESEARCH_FIELD_RULES}`;
 
 export const RESEARCH_SCHEMA = {
   type: 'OBJECT',
@@ -120,3 +133,58 @@ ${describeIdentity(item)}
 Write "description" and "tags" in ${languageName(opts.language)}. Prices in ${opts.currency}.
 JSON keys: "description", "tags", "documentationUrl", "productUrl", "priceAmount", "priceCurrency", "priceSourceUrl", "imageUrl", "match".`;
 }
+
+/** The research prompt for a model that is given the search results as text. */
+export function buildResearchFromResultsPrompt(
+  item: Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>,
+  results: SearchResult[],
+  opts: { language: OutputLanguage; currency: string },
+): string {
+  const list = results
+    .map((r, index) => `[${index + 1}] ${r.title || '(no title)'}\nURL: ${r.url}\n${r.snippet}`)
+    .join('\n\n');
+  return `Complete the record of this equipment from the search results below.
+
+${describeIdentity(item)}
+
+Search results:
+"""
+${list}
+"""
+
+Write "description" and "tags" in ${languageName(opts.language)}. Prices in ${opts.currency}.
+JSON keys: "description", "tags", "documentationUrl", "productUrl", "priceAmount", "priceCurrency", "priceSourceUrl", "imageUrl", "match".`;
+}
+
+/** What to type into a search engine for this equipment. */
+export function buildSearchQuery(item: Pick<Item, 'name' | 'brand' | 'model'>): string {
+  const brandModel = [item.brand, item.model].filter(Boolean).join(' ');
+  // Brand and model are the precise part; the name alone is the fallback.
+  return item.brand && item.model ? brandModel : [brandModel, item.name].filter(Boolean).join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// JSON Schema dialect
+// ---------------------------------------------------------------------------
+
+/**
+ * The schemas above are written in the OpenAPI subset that Gemini takes.
+ * OpenAI-compatible endpoints take standard JSON Schema, and their strict mode
+ * wants every property listed as required and no extra properties.
+ */
+function toJsonSchema(schema: any): any {
+  const type = String(schema.type).toLowerCase();
+  const out: any = { type: schema.nullable ? [type, 'null'] : type };
+  if (schema.enum) out.enum = [...schema.enum];
+  if (schema.items) out.items = toJsonSchema(schema.items);
+  if (schema.properties) {
+    out.properties = {};
+    for (const [key, value] of Object.entries(schema.properties)) out.properties[key] = toJsonSchema(value);
+    out.required = Object.keys(schema.properties);
+    out.additionalProperties = false;
+  }
+  return out;
+}
+
+export const IDENTIFY_JSON_SCHEMA = toJsonSchema(IDENTIFY_SCHEMA);
+export const RESEARCH_JSON_SCHEMA = toJsonSchema(RESEARCH_SCHEMA);
