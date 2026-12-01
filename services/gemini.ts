@@ -60,10 +60,14 @@ function readFetchedUrls(candidate: any): string[] {
     .filter(Boolean);
 }
 
-type CallResult =
-  | { ok: true; candidate: any; text: string }
-  /** HTTP 400: this request shape is not accepted by this model. */
-  | { ok: false; badRequest: string };
+interface CallResult {
+  /** False on HTTP 400: this request shape is not accepted by this model. */
+  ok: boolean;
+  candidate: any;
+  text: string;
+  /** The API's message when `ok` is false. */
+  badRequest: string;
+}
 
 /** One generateContent call, with the error handling every caller needs. */
 async function generate(apiKey: string, model: string, body: any, timeoutMs: number): Promise<CallResult> {
@@ -83,7 +87,7 @@ async function generate(apiKey: string, model: string, body: any, timeoutMs: num
     if (result.status === 404) {
       throw new AiConfigError(`Gemini does not know the model "${model}". Choose another model in Settings.`);
     }
-    if (result.status === 400) return { ok: false, badRequest: message };
+    if (result.status === 400) return { ok: false, candidate: null, text: '', badRequest: message };
     throw new Error(`Gemini error: ${message}`);
   }
 
@@ -96,7 +100,7 @@ async function generate(apiKey: string, model: string, body: any, timeoutMs: num
       block ? `Gemini declined this request (${block}).` : `Gemini returned an empty answer${finish ? ` (${finish})` : ''}.`,
     );
   }
-  return { ok: true, candidate, text };
+  return { ok: true, candidate, text, badRequest: '' };
 }
 
 /** Models found overloaded recently, so later items do not wait on them again. */
