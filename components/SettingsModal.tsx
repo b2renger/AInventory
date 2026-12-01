@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { listGeminiModels } from '../services/gemini';
 import { listOpenAICompatibleModels } from '../services/openaiCompatible';
+import { testModel, testNotion, testWebSearch } from '../services/diagnostics';
 import { GEMINI_FALLBACK_MODELS, Keys, OPENAI_PRESETS, ProviderId, Settings, cleanKey, getPreset, presetName } from '../services/settings';
 import { NotifyState, notifyState, setNotifications } from '../lib/background';
 import { isLocalHost, LOCAL_PROXY } from '../lib/proxyFetch';
+import { versionDetails } from '../lib/version';
 import { CloseIcon } from './common/Icons';
-import { Spinner } from './common/Spinner';
+import { HelpLinks, IDLE_TEST, TestButton, TestState, guideUrl } from './HelpLinks';
 
 interface SettingsModalProps {
   settings: Settings;
@@ -15,13 +17,15 @@ interface SettingsModalProps {
 }
 
 const input =
-  'w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400';
-const labelClass = 'block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1';
-const help = 'mt-1 text-xs text-slate-500 dark:text-slate-400';
-const sectionTitle = 'text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';
+  'w-full p-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-colors text-slate-900 dark:text-white text-sm placeholder-slate-400';
+const labelClass = 'block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2';
+const hint = 'mt-2 text-xs text-slate-500 dark:text-slate-400';
+const card = 'p-4 bg-slate-50 dark:bg-slate-700/30 rounded-lg border border-slate-100 dark:border-slate-700';
+const cardTitle = 'text-md font-semibold text-slate-800 dark:text-slate-200 mb-3';
+const divider = 'pt-4 border-t border-slate-200 dark:border-slate-600';
 const smallButton =
-  'flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-slate-200 dark:bg-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50';
-const link = 'text-blue-600 dark:text-blue-300 underline';
+  'px-3 py-2 text-sm font-medium bg-slate-200 hover:bg-slate-300 dark:bg-slate-600 dark:hover:bg-slate-500 text-slate-800 dark:text-slate-100 rounded-lg transition-colors disabled:opacity-50 flex-shrink-0';
+const code = 'font-mono text-[11px] bg-slate-200 dark:bg-slate-700 rounded px-1 py-0.5 break-all';
 
 const PROVIDERS: { id: ProviderId; label: string; blurb: string }[] = [
   {
@@ -32,371 +36,501 @@ const PROVIDERS: { id: ProviderId; label: string; blurb: string }[] = [
   {
     id: 'openai-compatible',
     label: 'Other provider or local server',
-    blurb: 'Groq, OpenRouter, Mistral, Ollama, LM Studio or any OpenAI-compatible endpoint. The model must accept images. It cannot search the web, so the app searches for it.',
+    blurb: 'Groq, OpenRouter, Mistral, Ollama, LM Studio or any OpenAI-compatible endpoint. The model must accept images. It cannot search the web, so the app runs the search for it.',
   },
 ];
 
-function withCurrent(list: string[], current: string): string[] {
-  return !current || list.includes(current) ? list : [current, ...list];
-}
+const WORKER_PLACEHOLDER = 'https://your-worker-name.workers.dev/?';
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, onSave, onClose }) => {
   const [draft, setDraft] = useState<Settings>(settings);
   const [draftKeys, setDraftKeys] = useState<Keys>(keys);
-  const [geminiModels, setGeminiModels] = useState<string[]>(GEMINI_FALLBACK_MODELS);
+  const [geminiModels, setGeminiModels] = useState<string[]>([]);
   const [openaiModels, setOpenaiModels] = useState<string[]>([]);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [modelMessage, setModelMessage] = useState('');
+  const [listStatus, setListStatus] = useState<{ loading: boolean; message: string; error: boolean }>({ loading: false, message: '', error: false });
   const [notify, setNotify] = useState<NotifyState>(() => notifyState());
+  const [modelTest, setModelTest] = useState<TestState>(IDLE_TEST);
+  const [searchTest, setSearchTest] = useState<TestState>(IDLE_TEST);
+  const [notionTest, setNotionTest] = useState<TestState>(IDLE_TEST);
 
-  const set = (patch: Partial<Settings>) => setDraft((d) => ({ ...d, ...patch }));
+  const origin = window.location.origin;
+  const local = isLocalHost();
   const preset = getPreset(draft.openai.presetId);
   const presetKey = draftKeys.openai[preset.id] ?? '';
 
-  const choosePreset = (id: string) => {
-    const next = getPreset(id);
-    // A custom endpoint keeps whatever URL was typed; a named one brings its own.
-    set({ openai: { presetId: next.id, baseUrl: next.id === 'custom' ? '' : next.baseUrl, model: '' } });
-    setOpenaiModels([]);
-    setModelMessage('');
+  /** Editing anything about the model makes earlier test answers stale. */
+  const resetModelTests = () => {
+    setModelTest(IDLE_TEST);
+    setSearchTest(IDLE_TEST);
+  };
+  const set = (patch: Partial<Settings>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    resetModelTests();
+  };
+  const setKey = (patch: Partial<Keys>) => {
+    setDraftKeys((k) => ({ ...k, ...patch }));
+    resetModelTests();
   };
 
-  const loadModels = async () => {
-    setLoadingModels(true);
-    setModelMessage('');
-    try {
-      if (draft.provider === 'gemini') {
-        const list = await listGeminiModels(cleanKey(draftKeys.gemini));
-        if (list.length === 0) setModelMessage('This key lists no usable model.');
-        else {
-          setGeminiModels(list);
-          setModelMessage(`${list.length} models available with this key.`);
-        }
-      } else {
-        const list = await listOpenAICompatibleModels({ baseUrl: draft.openai.baseUrl, apiKey: cleanKey(presetKey), label: presetName(preset) });
-        if (list.length === 0) setModelMessage('This endpoint lists no model.');
-        else {
-          setOpenaiModels(list);
-          setModelMessage(`${list.length} models listed. Pick one that accepts images.`);
-        }
-      }
-    } catch (err: any) {
-      setModelMessage(err?.message || 'Could not load the model list.');
-    } finally {
-      setLoadingModels(false);
-    }
-  };
-
-  const save = () => {
+  /** What would be saved right now: trimmed, with pasted quotes and "Bearer " removed. */
+  const cleaned = (): { settings: Settings; keys: Keys } => {
     const openaiKeys: Record<string, string> = {};
     for (const [id, value] of Object.entries(draftKeys.openai)) {
-      const cleaned = cleanKey(value);
-      if (cleaned) openaiKeys[id] = cleaned;
+      const key = cleanKey(String(value ?? ''));
+      if (key) openaiKeys[id] = key;
     }
-    onSave(
-      {
+    return {
+      settings: {
         ...draft,
         currency: (draft.currency || 'EUR').toUpperCase().slice(0, 3),
         notionProxyUrl: draft.notionProxyUrl.trim(),
         openai: { ...draft.openai, baseUrl: draft.openai.baseUrl.trim(), model: draft.openai.model.trim() },
       },
-      { gemini: cleanKey(draftKeys.gemini), notion: cleanKey(draftKeys.notion), openai: openaiKeys, jina: cleanKey(draftKeys.jina) },
-    );
+      keys: { gemini: cleanKey(draftKeys.gemini), notion: cleanKey(draftKeys.notion), openai: openaiKeys, jina: cleanKey(draftKeys.jina) },
+    };
+  };
+
+  const save = () => {
+    const next = cleaned();
+    onSave(next.settings, next.keys);
     onClose();
   };
 
-  const openaiModelList = withCurrent(openaiModels, draft.openai.model);
+  const changePreset = (id: string) => {
+    const next = getPreset(id);
+    setOpenaiModels([]);
+    setListStatus({ loading: false, message: '', error: false });
+    set({ openai: { presetId: next.id, baseUrl: next.baseUrl, model: '' } });
+  };
+
+  const loadGeminiModels = async () => {
+    setListStatus({ loading: true, message: '', error: false });
+    try {
+      const models = await listGeminiModels(cleanKey(draftKeys.gemini));
+      setGeminiModels(models);
+      setListStatus(
+        models.length
+          ? { loading: false, message: `The key works: ${models.length} models available.`, error: false }
+          : { loading: false, message: 'The key works, but no usable model was returned for it.', error: true },
+      );
+    } catch (e: any) {
+      setListStatus({ loading: false, message: e?.message || 'Could not load the model list.', error: true });
+    }
+  };
+
+  const loadOpenaiModels = async () => {
+    setListStatus({ loading: true, message: '', error: false });
+    try {
+      const models = await listOpenAICompatibleModels({ baseUrl: draft.openai.baseUrl, apiKey: cleanKey(presetKey), label: presetName(preset) });
+      setOpenaiModels(models);
+      setListStatus(
+        models.length
+          ? { loading: false, message: `Connected: ${models.length} models listed. Pick one that accepts images, then test it below.`, error: false }
+          : { loading: false, message: 'Connected, but the endpoint returned no models.', error: true },
+      );
+    } catch (e: any) {
+      setListStatus({ loading: false, message: e?.message || 'Could not load the model list.', error: true });
+    }
+  };
+
+  const runModelTest = async () => {
+    setModelTest({ loading: true, result: null });
+    const now = cleaned();
+    setModelTest({ loading: false, result: await testModel(now.settings, now.keys) });
+  };
+  const runSearchTest = async () => {
+    setSearchTest({ loading: true, result: null });
+    const now = cleaned();
+    setSearchTest({ loading: false, result: await testWebSearch(now.settings, now.keys) });
+  };
+  const runNotionTest = async () => {
+    setNotionTest({ loading: true, result: null });
+    const now = cleaned();
+    setNotionTest({ loading: false, result: await testNotion(now.keys.notion, now.settings.notionProxyUrl) });
+  };
+
+  const geminiOptions = Array.from(new Set([draft.geminiModel, ...(geminiModels.length ? geminiModels : GEMINI_FALLBACK_MODELS)])).filter(Boolean);
+
+  const proxyPresets = [
+    { label: 'None (Notion sync will not work)', value: '' },
+    { label: 'Your own Cloudflare Worker (set the URL below)', value: WORKER_PLACEHOLDER },
+    ...(local ? [{ label: 'Built-in local proxy (npm run dev)', value: LOCAL_PROXY }] : []),
+  ];
+  const proxyPresetValue = proxyPresets.some((p) => p.value === draft.notionProxyUrl) ? draft.notionProxyUrl : 'custom';
+  const setProxy = (value: string) => {
+    setDraft((d) => ({ ...d, notionProxyUrl: value }));
+    setNotionTest(IDLE_TEST);
+  };
+
+  const listMessage = listStatus.message && (
+    <p className={`mt-2 text-xs ${listStatus.error ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>{listStatus.message}</p>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-800 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-800 shadow-2xl animate-fade-in">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Settings</h2>
-          <button onClick={onClose} aria-label="Close" className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-100">
-            <CloseIcon />
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Settings</h2>
+          <button onClick={onClose} aria-label="Close" className="p-2 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+            <CloseIcon className="h-6 w-6" />
           </button>
         </div>
 
         <div className="space-y-6 p-4">
-          <section className="space-y-3">
-            <h3 className={sectionTitle}>AI model</h3>
-            <div className="space-y-2">
-              {PROVIDERS.map((p) => (
-                <label
-                  key={p.id}
-                  className={`flex items-start gap-2 rounded-lg border p-3 text-sm cursor-pointer ${
-                    draft.provider === p.id ? 'border-blue-400 bg-blue-50 dark:bg-blue-950' : 'border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="provider"
-                    className="mt-0.5"
-                    checked={draft.provider === p.id}
-                    onChange={() => {
-                      set({ provider: p.id });
-                      setModelMessage('');
-                    }}
-                  />
-                  <span className="text-slate-700 dark:text-slate-200">
-                    <span className="font-medium">{p.label}</span>
-                    <span className={`block ${help}`}>{p.blurb}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Everything here is saved in this browser only. Each key is sent only to its own service.{' '}
+            <a href={guideUrl('setup-guide')} target="_blank" rel="noreferrer" className="text-blue-600 dark:text-blue-400 hover:underline">Setup guide ↗</a>
+          </p>
 
-            {draft.provider === 'gemini' ? (
-              <>
+          {/* ---------------- AI model ---------------- */}
+          <div className={card}>
+            <h3 className={cardTitle}>AI model</h3>
+
+            <label htmlFor="ai-provider" className={labelClass}>Where photos are analysed</label>
+            <select
+              id="ai-provider"
+              value={draft.provider}
+              onChange={(e) => {
+                setListStatus({ loading: false, message: '', error: false });
+                set({ provider: e.target.value as ProviderId });
+              }}
+              className={input}
+            >
+              {PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+            <p className={hint}>{PROVIDERS.find((p) => p.id === draft.provider)?.blurb}</p>
+
+            {draft.provider === 'gemini' && (
+              <div className="mt-4 space-y-4">
                 <div>
-                  <label className={labelClass} htmlFor="gemini-key">API key</label>
+                  <label htmlFor="gemini-key" className={labelClass}>Gemini API key</label>
                   <input
                     id="gemini-key"
                     type="password"
                     autoComplete="off"
-                    className={input}
                     value={draftKeys.gemini}
-                    onChange={(e) => setDraftKeys((k) => ({ ...k, gemini: e.target.value }))}
-                    placeholder="Paste your Gemini API key"
+                    onChange={(e) => setKey({ gemini: e.target.value })}
+                    placeholder="Paste your key"
+                    className={input}
                   />
-                  <p className={help}>
-                    Create one in{' '}
-                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className={link}>Google AI Studio</a>
-                    . It stays in this browser and is sent only to Google.
+                  <p className={hint}>
+                    Sign in to Google AI Studio, create an API key and paste it here. Free-tier requests are limited per minute and per day; a “rate limit” error means wait, or switch model.
                   </p>
+                  <HelpLinks links={[
+                    { label: 'Get a key (Google AI Studio)', href: 'https://aistudio.google.com/apikey' },
+                    { label: 'Step-by-step guide', href: guideUrl('google-gemini') },
+                  ]} />
                 </div>
+
                 <div>
-                  <label className={labelClass} htmlFor="gemini-model">Model</label>
+                  <label htmlFor="gemini-model" className={labelClass}>Model</label>
                   <div className="flex gap-2">
-                    <select id="gemini-model" className={input} value={draft.geminiModel} onChange={(e) => set({ geminiModel: e.target.value })}>
-                      {withCurrent(geminiModels, draft.geminiModel).map((m) => (
+                    <select id="gemini-model" value={draft.geminiModel} onChange={(e) => set({ geminiModel: e.target.value })} className={input}>
+                      {geminiOptions.map((m) => (
                         <option key={m} value={m}>{m}</option>
                       ))}
                     </select>
-                    <button onClick={loadModels} disabled={loadingModels || !draftKeys.gemini.trim()} className={smallButton}>
-                      {loadingModels && <Spinner className="h-4 w-4 border-current" />} Load list
+                    <button type="button" onClick={loadGeminiModels} disabled={listStatus.loading || !draftKeys.gemini.trim()} className={smallButton}>
+                      {listStatus.loading ? 'Loading…' : 'Load list'}
                     </button>
                   </div>
-                  <p className={help}>{modelMessage || 'Model names change often. Load the list to see what your key can use today.'}</p>
+                  <p className={hint}>
+                    “Load list” asks Google which models your key can use right now, and checks the key. The names shown before that are a starting list and may be out of date.
+                  </p>
+                  {listMessage}
                 </div>
-                <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
-                  <input type="checkbox" className="mt-0.5" checked={draft.useSearch} onChange={(e) => set({ useSearch: e.target.checked })} />
+
+                <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+                  <input type="checkbox" checked={draft.useSearch} onChange={(e) => set({ useSearch: e.target.checked })} className="mt-1" />
                   <span>
                     Search the web (Google Search grounding)
-                    <span className={`block ${help}`}>
-                      Needed for documentation links and prices. Google bills search separately from tokens; check your plan. Without it, records get a description and tags only.
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      Needed for documentation links and prices. Google counts and bills searches separately from the model itself, and not every key or model includes it. Use the test below to find out for yours. Without it, records get a description and tags only.
                     </span>
                   </span>
                 </label>
-              </>
-            ) : (
-              <>
+                <HelpLinks links={[{ label: 'Gemini pricing and free tier (Google)', href: 'https://ai.google.dev/gemini-api/docs/pricing' }]} />
+              </div>
+            )}
+
+            {draft.provider === 'openai-compatible' && (
+              <div className="mt-4 space-y-4">
                 <div>
-                  <label className={labelClass} htmlFor="openai-preset">Service</label>
-                  <select id="openai-preset" className={input} value={preset.id} onChange={(e) => choosePreset(e.target.value)}>
+                  <label htmlFor="openai-preset" className={labelClass}>Service</label>
+                  <select id="openai-preset" value={preset.id} onChange={(e) => changePreset(e.target.value)} className={input}>
                     {OPENAI_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>{p.label}</option>
                     ))}
                   </select>
-                  <p className={help}>{preset.hint}</p>
+                  <p className={hint}>{preset.hint}</p>
+                  {preset.local && (
+                    <p className={hint}>
+                      This page’s origin, to give to the local server: <code className={code}>{origin}</code>
+                      {!local && ' . A phone cannot reach a server on your computer from this page: use a cloud service there.'}
+                    </p>
+                  )}
+                  <HelpLinks links={[
+                    ...(preset.keyUrl ? [{ label: `Get a key (${preset.keyUrl.replace(/^https:\/\//, '').split('/')[0]})`, href: preset.keyUrl }] : []),
+                    ...(preset.docsUrl ? [{ label: 'Official instructions', href: preset.docsUrl }] : []),
+                    ...(preset.guideAnchor ? [{ label: 'Step-by-step guide', href: guideUrl(preset.guideAnchor) }] : []),
+                  ]} />
                 </div>
+
                 <div>
-                  <label className={labelClass} htmlFor="openai-url">Endpoint URL</label>
+                  <label htmlFor="openai-base" className={labelClass}>Endpoint URL</label>
                   <input
-                    id="openai-url"
-                    className={input}
+                    id="openai-base"
+                    type="text"
                     value={draft.openai.baseUrl}
                     onChange={(e) => set({ openai: { ...draft.openai, baseUrl: e.target.value } })}
-                    placeholder="https://…/v1"
+                    placeholder="https://example.com/v1"
+                    className={input}
                   />
+                  <p className={hint}>The address that ends in <code className={code}>/v1</code>. The app adds <code className={code}>/chat/completions</code> and <code className={code}>/models</code> itself.</p>
                 </div>
+
                 {!preset.local && (
                   <div>
-                    <label className={labelClass} htmlFor="openai-key">API key</label>
+                    <label htmlFor="openai-key" className={labelClass}>API key</label>
                     <input
                       id="openai-key"
                       type="password"
                       autoComplete="off"
-                      className={input}
                       value={presetKey}
-                      onChange={(e) => setDraftKeys((k) => ({ ...k, openai: { ...k.openai, [preset.id]: e.target.value } }))}
-                      placeholder={`Paste your ${presetName(preset)} key`}
+                      onChange={(e) => setKey({ openai: { ...draftKeys.openai, [preset.id]: e.target.value } })}
+                      placeholder="Paste your key"
+                      className={input}
                     />
-                    <p className={help}>
-                      {preset.keyUrl && (
-                        <>
-                          <a href={preset.keyUrl} target="_blank" rel="noopener noreferrer" className={link}>Get a key</a>.{' '}
-                        </>
-                      )}
-                      It stays in this browser and is sent only to this endpoint.
-                    </p>
+                    <p className={hint}>Kept separately for each service, so switching service does not lose a key.</p>
                   </div>
                 )}
+
                 <div>
-                  <label className={labelClass} htmlFor="openai-model">Model (must accept images)</label>
+                  <label htmlFor="openai-model" className={labelClass}>Model (must accept images)</label>
                   <div className="flex gap-2">
-                    {openaiModelList.length > 0 ? (
-                      <select id="openai-model" className={input} value={draft.openai.model} onChange={(e) => set({ openai: { ...draft.openai, model: e.target.value } })}>
-                        {!draft.openai.model && <option value="">Choose…</option>}
-                        {openaiModelList.map((m) => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id="openai-model"
-                        className={input}
-                        value={draft.openai.model}
-                        onChange={(e) => set({ openai: { ...draft.openai, model: e.target.value } })}
-                        placeholder="Model name"
-                      />
-                    )}
-                    <button onClick={loadModels} disabled={loadingModels || !draft.openai.baseUrl.trim()} className={smallButton}>
-                      {loadingModels && <Spinner className="h-4 w-4 border-current" />} Load list
+                    <input
+                      id="openai-model"
+                      type="text"
+                      list="openai-model-list"
+                      value={draft.openai.model}
+                      onChange={(e) => set({ openai: { ...draft.openai, model: e.target.value } })}
+                      placeholder="Model name"
+                      className={input}
+                    />
+                    <datalist id="openai-model-list">
+                      {openaiModels.map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
+                    <button type="button" onClick={loadOpenaiModels} disabled={listStatus.loading || !draft.openai.baseUrl.trim()} className={smallButton}>
+                      {listStatus.loading ? 'Loading…' : 'Load list'}
                     </button>
                   </div>
-                  <p className={help}>
-                    {modelMessage || 'The list does not say which models accept images. Check the service’s documentation for its vision models.'}
+                  <p className={hint}>
+                    “Load list” also tests the connection and the key. The list does not say which models accept images: check the service’s documentation for its vision models, then use the test below.
                   </p>
+                  {listMessage}
                 </div>
+
                 <div>
-                  <label className={labelClass} htmlFor="web-search">Web search for documentation and prices</label>
-                  <select id="web-search" className={input} value={draft.webSearch} onChange={(e) => set({ webSearch: e.target.value as Settings['webSearch'] })}>
+                  <label htmlFor="web-search" className={labelClass}>Web search for documentation and prices</label>
+                  <select id="web-search" value={draft.webSearch} onChange={(e) => set({ webSearch: e.target.value as Settings['webSearch'] })} className={input}>
                     <option value="jina">Jina Search (s.jina.ai)</option>
                     <option value="none">None: description and tags only</option>
                   </select>
+                  <p className={hint}>
+                    These models cannot search the web. With Jina Search, the app searches for the brand and model, then gives the titles, links and snippets to your model. The brand and model of each object are sent to jina.ai.
+                  </p>
                   {draft.webSearch === 'jina' && (
-                    <>
+                    <div className="mt-3">
+                      <label htmlFor="jina-key" className={labelClass}>Jina API key</label>
                       <input
+                        id="jina-key"
                         type="password"
                         autoComplete="off"
-                        className={`${input} mt-2`}
                         value={draftKeys.jina}
-                        onChange={(e) => setDraftKeys((k) => ({ ...k, jina: e.target.value }))}
-                        placeholder="Jina API key"
+                        onChange={(e) => setKey({ jina: e.target.value })}
+                        placeholder="jina_…"
+                        className={input}
                       />
-                      <p className={help}>
-                        The brand and model of each object are sent to jina.ai to run the search. Get a key at{' '}
-                        <a href="https://jina.ai/api-dashboard" target="_blank" rel="noopener noreferrer" className={link}>jina.ai</a>
-                        ; each search uses part of its token balance.
+                      <p className={hint}>
+                        A new key comes with free tokens, and every search takes a fixed amount from that balance. The test below runs one search.
                       </p>
-                    </>
+                      <HelpLinks links={[
+                        { label: 'Get a key (jina.ai)', href: 'https://jina.ai/api-dashboard' },
+                        { label: 'Step-by-step guide', href: guideUrl('jina-search') },
+                      ]} />
+                    </div>
                   )}
                 </div>
-              </>
+              </div>
             )}
 
-            <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
-              <input type="checkbox" className="mt-0.5" checked={draft.autoResearch} onChange={(e) => set({ autoResearch: e.target.checked })} />
+            <div className={`mt-4 space-y-3 ${divider}`}>
+              <TestButton label="Test the model with a photo" busyLabel="Sending a test photo…" state={modelTest} onRun={runModelTest} />
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Sends one small generated picture of a label and checks that the model reads it. This is the only way to know a model accepts images.
+              </p>
+              <TestButton label="Test the web search" busyLabel="Searching…" state={searchTest} onRun={runSearchTest} />
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {draft.provider === 'gemini'
+                  ? 'Looks up “Arduino Uno R3” and reports whether Google Search really answered. Uses one or a few searches from your quota.'
+                  : 'Runs one Jina search for “Arduino Uno R3” from this browser.'}
+              </p>
+            </div>
+
+            <label className={`mt-4 flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300 ${divider}`}>
+              <input type="checkbox" checked={draft.autoResearch} onChange={(e) => setDraft((d) => ({ ...d, autoResearch: e.target.checked }))} className="mt-1" />
               <span>
                 Research straight away when the brand and model were read on the object
-                <span className={`block ${help}`}>Other items wait for you to check them first.</span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">Other items wait for you to check them first.</span>
               </span>
             </label>
-          </section>
+          </div>
 
-          <section className="space-y-3">
-            <h3 className={sectionTitle}>Records</h3>
+          {/* ---------------- Records and photos ---------------- */}
+          <div className={card}>
+            <h3 className={cardTitle}>Records and photos</h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelClass} htmlFor="language">Written in</label>
-                <select id="language" className={input} value={draft.language} onChange={(e) => set({ language: e.target.value as Settings['language'] })}>
+                <select id="language" className={input} value={draft.language} onChange={(e) => setDraft((d) => ({ ...d, language: e.target.value as Settings['language'] }))}>
                   <option value="en">English</option>
                   <option value="fr">Français</option>
                 </select>
               </div>
               <div>
                 <label className={labelClass} htmlFor="currency">Price currency</label>
-                <input id="currency" className={`${input} uppercase`} maxLength={3} value={draft.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
+                <input id="currency" className={`${input} uppercase`} maxLength={3} value={draft.currency} onChange={(e) => setDraft((d) => ({ ...d, currency: e.target.value.toUpperCase() }))} />
               </div>
-            </div>
-          </section>
-
-          <section className="space-y-3">
-            <h3 className={sectionTitle}>Photos</h3>
-            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelClass} htmlFor="analysis-size">Sent to the AI (px)</label>
-                <input id="analysis-size" type="number" min={512} max={2048} step={64} className={input} value={draft.analysisMaxSide} onChange={(e) => set({ analysisMaxSide: Number(e.target.value) })} />
+                <input id="analysis-size" type="number" min={512} max={2048} step={64} className={input} value={draft.analysisMaxSide} onChange={(e) => setDraft((d) => ({ ...d, analysisMaxSide: Number(e.target.value) }))} />
               </div>
               <div>
                 <label className={labelClass} htmlFor="thumb-size">Kept and sent to Notion (px)</label>
-                <input id="thumb-size" type="number" min={96} max={640} step={16} className={input} value={draft.thumbMaxSide} onChange={(e) => set({ thumbMaxSide: Number(e.target.value) })} />
+                <input id="thumb-size" type="number" min={96} max={640} step={16} className={input} value={draft.thumbMaxSide} onChange={(e) => setDraft((d) => ({ ...d, thumbMaxSide: Number(e.target.value) }))} />
               </div>
             </div>
-            <p className={help}>Longest side. Applies to photos added from now on. Small labels need the larger size to stay readable.</p>
-          </section>
+            <p className={hint}>
+              Photo sizes are the longest side, and apply to photos added from now on. Small labels need the larger size to stay readable; the copy kept in the inventory only has to be recognisable.
+            </p>
+          </div>
 
-          <section className="space-y-3">
-            <h3 className={sectionTitle}>In the background</h3>
-            <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+          {/* ---------------- Background ---------------- */}
+          <div className={card}>
+            <h3 className={cardTitle}>Background analysis</h3>
+            <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
-                className="mt-0.5"
+                className="mt-1"
                 checked={notify === 'on'}
                 disabled={notify === 'unsupported' || notify === 'blocked'}
                 onChange={async (e) => setNotify(await setNotifications(e.target.checked))}
               />
               <span>
                 Notify me when a batch finishes or pauses in the background
-                <span className={`block ${help}`}>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
                   {notify === 'blocked'
                     ? 'Notifications are blocked for this site. Allow them in the browser’s site settings, then come back here.'
                     : notify === 'unsupported'
-                      ? 'This browser cannot show notifications for this app.'
-                      : 'Analyses keep running for a while after you leave the app, but the browser may pause them. Unfinished items resume when you open the app again.'}
+                      ? 'This browser does not support notifications for web apps.'
+                      : 'Only shown when the app is not on screen.'}
                 </span>
               </span>
             </label>
-          </section>
+            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+              Photos are saved before any analysis starts. A batch keeps going for a while after you switch away; if the browser stops it, the remaining items continue by themselves the next time you open the app.
+            </p>
+          </div>
 
-          <section className="space-y-3">
-            <h3 className={sectionTitle}>Notion</h3>
-            <div>
-              <label className={labelClass} htmlFor="notion-key">API token</label>
-              <input
-                id="notion-key"
-                type="password"
-                autoComplete="off"
-                className={input}
-                value={draftKeys.notion}
-                onChange={(e) => setDraftKeys((k) => ({ ...k, notion: e.target.value }))}
-                placeholder="Token of your internal connection"
-              />
-              <p className={help}>
-                Create an internal connection in Notion’s{' '}
-                <a href="https://app.notion.com/developers/connections" target="_blank" rel="noopener noreferrer" className={link}>Developer portal</a>
-                , copy its API token from the Configuration tab, then give it access to your inventory table (••• &gt; Connections). The README has the steps.
+          {/* ---------------- Notion ---------------- */}
+          <div className={card}>
+            <h3 className={cardTitle}>Notion</h3>
+            <ol className="mb-4 list-decimal pl-5 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+              <li>In Notion, create a new page and choose <strong>Table</strong>. Leave it empty: the app adds its columns.</li>
+              <li>In Notion’s Developer portal, create a <strong>New connection</strong> with the authentication method <strong>API token</strong> (workspace owners only).</li>
+              <li>In its <strong>Configuration</strong> tab, allow reading, updating and inserting content, and copy the API token.</li>
+              <li>Open your table, then <strong>•••</strong> &gt; <strong>Connections</strong> &gt; <strong>Add connection</strong>, and pick your connection. Without this the token works but sees no table.</li>
+              <li>Paste the token here, set the proxy below, and press the test button.</li>
+            </ol>
+
+            <label htmlFor="notion-key" className={labelClass}>Notion API token</label>
+            <input
+              id="notion-key"
+              type="password"
+              autoComplete="off"
+              value={draftKeys.notion}
+              onChange={(e) => {
+                setDraftKeys((k) => ({ ...k, notion: e.target.value }));
+                setNotionTest(IDLE_TEST);
+              }}
+              placeholder="ntn_… (older tokens start with secret_)"
+              className={input}
+            />
+            <p className={hint}>Sent only to Notion, through the proxy below. Sync needs that proxy.</p>
+            <HelpLinks links={[
+              { label: 'Developer portal (Notion)', href: 'https://app.notion.com/developers/connections' },
+              { label: 'Notion’s own instructions', href: 'https://developers.notion.com/guides/connections-and-tokens/internal-connections' },
+              { label: 'Step-by-step guide', href: guideUrl('notion') },
+            ]} />
+          </div>
+
+          {/* ---------------- Proxy ---------------- */}
+          <div className={card}>
+            <h3 className={cardTitle}>Proxy for Notion</h3>
+
+            <label htmlFor="proxy-preset" className={labelClass}>Proxy service</label>
+            <select
+              id="proxy-preset"
+              value={proxyPresetValue}
+              onChange={(e) => {
+                if (e.target.value !== 'custom') setProxy(e.target.value);
+              }}
+              className={`${input} mb-3`}
+            >
+              {proxyPresets.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+              <option value="custom">Custom URL…</option>
+            </select>
+
+            <label htmlFor="proxy-url" className={labelClass}>Proxy URL</label>
+            <input id="proxy-url" type="text" value={draft.notionProxyUrl} onChange={(e) => setProxy(e.target.value)} placeholder="No proxy" className={input} />
+            <p className={hint}>
+              Notion’s API refuses calls made directly from a web page, so syncing needs a relay you trust: your Notion token passes through it. The repository includes a small private one, <code className={code}>proxy/cloudflare-worker.js</code>, to run on your own free Cloudflare account. It only accepts requests from your copy of the app and only forwards to Notion. Analysing photos works without it.
+            </p>
+            <ul className="mt-2 list-disc pl-5 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <li>The URL is the Worker’s address followed by <code className={code}>/?</code>, for example <code className={code}>{WORKER_PLACEHOLDER}</code></li>
+              <li>In the Worker, <code className={code}>ALLOWED_ORIGINS</code> must contain exactly this page’s origin: <code className={code}>{origin}</code></li>
+              <li>The Worker made for AI Bookmark Manager also allows Notion, so the same URL works here if it allows this origin.</li>
+              {local && <li>Running locally, the built-in proxy <code className={code}>{LOCAL_PROXY}</code> needs no setup.</li>}
+            </ul>
+            <HelpLinks links={[
+              { label: 'Set up your own proxy (guide)', href: guideUrl('your-own-proxy') },
+              { label: 'Cloudflare dashboard', href: 'https://dash.cloudflare.com' },
+              { label: 'The Worker’s code', href: 'https://github.com/b2renger/AInventory/blob/main/proxy/cloudflare-worker.js' },
+            ]} />
+
+            <div className={`mt-4 ${divider}`}>
+              <TestButton label="Test the Notion connection" busyLabel="Testing the connection…" state={notionTest} onRun={runNotionTest} />
+              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                Checks three things in order and says which one fails: the proxy answers, Notion accepts the token, and the connection can see at least one table. It reads only; nothing is written to Notion.
               </p>
             </div>
-            <div>
-              <label className={labelClass} htmlFor="notion-proxy">Proxy URL</label>
-              <input
-                id="notion-proxy"
-                className={input}
-                value={draft.notionProxyUrl}
-                onChange={(e) => set({ notionProxyUrl: e.target.value })}
-                placeholder="https://your-worker.workers.dev/?"
-              />
-              <p className={help}>
-                Notion refuses calls made directly from a browser. Deploy proxy/cloudflare-worker.js on your own Cloudflare account and paste its address here, ending in “/?”.
-                {isLocalHost() && (
-                  <>
-                    {' '}Running locally, you can use the built-in one:{' '}
-                    <button type="button" className="underline" onClick={() => set({ notionProxyUrl: LOCAL_PROXY })}>{LOCAL_PROXY}</button>
-                  </>
-                )}
-              </p>
-            </div>
-          </section>
+          </div>
         </div>
 
-        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3">
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700">
+        <p className="px-4 text-center text-xs text-slate-500 dark:text-slate-400">AInventory {versionDetails()}</p>
+
+        <div className="sticky bottom-0 mt-4 flex justify-end gap-3 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3">
+          <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-colors">
             Cancel
           </button>
-          <button onClick={save} className="rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-sm font-semibold text-white dark:text-slate-900">
-            Save
+          <button onClick={save} className="px-4 py-2 text-sm font-medium text-white dark:text-slate-900 bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors">
+            Save settings
           </button>
         </div>
       </div>

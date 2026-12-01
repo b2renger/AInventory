@@ -139,3 +139,33 @@ export function imageUrlLoads(url: string, timeoutMs = 8000): Promise<boolean> {
     img.src = url;
   });
 }
+
+/** What is printed on the test label. */
+export const TEST_LABEL = 'AINV-42';
+
+/**
+ * A small picture of a printed label, drawn in the browser. Settings sends it
+ * to the chosen model to check that the model really reads images: a model
+ * without vision cannot return the code written on it.
+ */
+export function makeTestPhoto(): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('This browser cannot draw the test picture.');
+  ctx.fillStyle = '#f4f4f4';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#171717';
+  ctx.lineWidth = 4;
+  ctx.fillRect(40, 40, 400, 160);
+  ctx.strokeRect(40, 40, 400, 160);
+  ctx.fillStyle = '#171717';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('MODEL', 240, 84);
+  ctx.font = 'bold 64px monospace';
+  ctx.fillText(TEST_LABEL, 240, 160);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}

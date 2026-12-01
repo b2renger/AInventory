@@ -24,6 +24,8 @@ The two AI steps are separate on purpose. A photo is weaker evidence than a mode
 
 ## Setup
 
+The step-by-step version, one section per service, is in [docs/SETUP.md](docs/SETUP.md). Settings links to it from every field and has test buttons for the model, the web search and the Notion connection.
+
 ### AI model
 
 **Settings > AI model** offers two choices.

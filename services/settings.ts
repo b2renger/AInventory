@@ -62,6 +62,10 @@ export interface OpenAIPreset {
   /** Runs on the user's own machine: no key, no rate limit. */
   local: boolean;
   keyUrl?: string;
+  /** The provider's own setup page, when there is no key to fetch. */
+  docsUrl?: string;
+  /** Anchor of this service's section in docs/SETUP.md. */
+  guideAnchor?: string;
   hint: string;
 }
 
@@ -80,6 +84,7 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
     baseUrl: 'https://api.groq.com/openai/v1',
     local: false,
     keyUrl: 'https://console.groq.com/keys',
+    guideAnchor: 'groq',
     hint: 'Fast open models. The free plan is limited per minute, so a long batch is processed slowly.',
   },
   {
@@ -88,6 +93,7 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
     baseUrl: 'https://openrouter.ai/api/v1',
     local: false,
     keyUrl: 'https://openrouter.ai/keys',
+    guideAnchor: 'openrouter',
     hint: 'Many models behind one key. Models whose name ends in ":free" cost nothing, with a small daily quota.',
   },
   {
@@ -96,6 +102,7 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
     baseUrl: 'https://api.mistral.ai/v1',
     local: false,
     keyUrl: 'https://console.mistral.ai/api-keys',
+    guideAnchor: 'mistral',
     hint: 'European provider, strong in French.',
   },
   {
@@ -103,6 +110,8 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
     label: 'Ollama (this computer)',
     baseUrl: 'http://localhost:11434/v1',
     local: true,
+    docsUrl: 'https://docs.ollama.com/faq',
+    guideAnchor: 'ollama',
     hint: 'Ollama must allow this site: set OLLAMA_ORIGINS to this page\'s origin and restart Ollama. Works only in a browser on the computer that runs Ollama.',
   },
   {
@@ -110,6 +119,8 @@ export const OPENAI_PRESETS: OpenAIPreset[] = [
     label: 'LM Studio (this computer)',
     baseUrl: 'http://localhost:1234/v1',
     local: true,
+    docsUrl: 'https://lmstudio.ai/docs/developer/core/server/settings',
+    guideAnchor: 'lm-studio',
     hint: 'Start the LM Studio server and turn on "Enable CORS" in its server settings. Works only in a browser on the computer that runs LM Studio.',
   },
   {

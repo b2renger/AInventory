@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Item, NotionDatabase } from '../types';
+import { testNotion } from '../services/diagnostics';
 import { SyncReport, listDatabases, syncToNotion } from '../services/notion';
 import { Keys, Settings } from '../services/settings';
 import { CloseIcon } from './common/Icons';
@@ -39,8 +40,11 @@ export const NotionSyncModal: React.FC<NotionSyncModalProps> = ({ items, setting
       if (list.length > 0 && !list.some((db) => db.id === settings.notionDatabaseId)) {
         onSettingsChange({ notionDatabaseId: list[0].id });
       }
-    } catch (err: any) {
-      setError(err?.message || 'Could not load your Notion tables.');
+    } catch {
+      // The same check as the Settings test button: it says whether the proxy,
+      // the token or the table access is at fault.
+      const diagnosis = await testNotion(keys.notion, settings.notionProxyUrl);
+      setError(diagnosis.ok ? 'Could not load your Notion tables. Try again.' : diagnosis.message);
     } finally {
       setLoading(false);
     }
@@ -100,7 +104,14 @@ export const NotionSyncModal: React.FC<NotionSyncModalProps> = ({ items, setting
         <div className="space-y-4 p-4 text-sm text-slate-700 dark:text-slate-200">
           {!configured ? (
             <div>
-              <p>Add your Notion integration token and a proxy URL first.</p>
+              <p>
+                {!keys.notion && !settings.notionProxyUrl
+                  ? 'Two things are missing: your Notion API token, and a proxy URL.'
+                  : !keys.notion
+                    ? 'Your Notion API token is missing.'
+                    : 'A proxy URL is missing. Notion refuses calls made directly from a web page.'}{' '}
+                Settings explains how to get each one and has a button to test them.
+              </p>
               <button onClick={onOpenSettings} className="mt-3 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 font-semibold text-white dark:text-slate-900">
                 Open Settings
               </button>
