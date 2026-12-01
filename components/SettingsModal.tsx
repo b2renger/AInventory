@@ -1,0 +1,206 @@
+import React, { useState } from 'react';
+import { listGeminiModels } from '../services/gemini';
+import { GEMINI_FALLBACK_MODELS, Keys, Settings } from '../services/settings';
+import { isLocalHost, LOCAL_PROXY } from '../lib/proxyFetch';
+import { CloseIcon } from './common/Icons';
+import { Spinner } from './common/Spinner';
+
+interface SettingsModalProps {
+  settings: Settings;
+  keys: Keys;
+  onSave: (settings: Settings, keys: Keys) => void;
+  onClose: () => void;
+}
+
+const input =
+  'w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400';
+const labelClass = 'block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1';
+const help = 'mt-1 text-xs text-slate-500 dark:text-slate-400';
+const sectionTitle = 'text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, onSave, onClose }) => {
+  const [draft, setDraft] = useState<Settings>(settings);
+  const [draftKeys, setDraftKeys] = useState<Keys>(keys);
+  const [models, setModels] = useState<string[]>(() =>
+    GEMINI_FALLBACK_MODELS.includes(settings.geminiModel) ? GEMINI_FALLBACK_MODELS : [settings.geminiModel, ...GEMINI_FALLBACK_MODELS],
+  );
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelMessage, setModelMessage] = useState('');
+
+  const set = (patch: Partial<Settings>) => setDraft((d) => ({ ...d, ...patch }));
+
+  const loadModels = async () => {
+    setLoadingModels(true);
+    setModelMessage('');
+    try {
+      const list = await listGeminiModels(draftKeys.gemini.trim());
+      if (list.length === 0) {
+        setModelMessage('This key lists no usable model.');
+      } else {
+        setModels(list.includes(draft.geminiModel) ? list : [draft.geminiModel, ...list]);
+        setModelMessage(`${list.length} models available with this key.`);
+      }
+    } catch (err: any) {
+      setModelMessage(err?.message || 'Could not load the model list.');
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const save = () => {
+    onSave(
+      { ...draft, currency: (draft.currency || 'EUR').toUpperCase().slice(0, 3), notionProxyUrl: draft.notionProxyUrl.trim() },
+      { gemini: draftKeys.gemini.trim(), notion: draftKeys.notion.trim() },
+    );
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-800 shadow-xl">
+        <div className="sticky top-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Settings</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-100">
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="space-y-6 p-4">
+          <section className="space-y-3">
+            <h3 className={sectionTitle}>Gemini</h3>
+            <div>
+              <label className={labelClass} htmlFor="gemini-key">API key</label>
+              <input
+                id="gemini-key"
+                type="password"
+                autoComplete="off"
+                className={input}
+                value={draftKeys.gemini}
+                onChange={(e) => setDraftKeys((k) => ({ ...k, gemini: e.target.value }))}
+                placeholder="Paste your Gemini API key"
+              />
+              <p className={help}>
+                Create one in{' '}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-300 underline">
+                  Google AI Studio
+                </a>
+                . It stays in this browser and is sent only to Google.
+              </p>
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="gemini-model">Model</label>
+              <div className="flex gap-2">
+                <select id="gemini-model" className={input} value={draft.geminiModel} onChange={(e) => set({ geminiModel: e.target.value })}>
+                  {models.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={loadModels}
+                  disabled={loadingModels || !draftKeys.gemini.trim()}
+                  className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-slate-200 dark:bg-slate-700 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                >
+                  {loadingModels && <Spinner className="h-4 w-4 border-current" />} Load list
+                </button>
+              </div>
+              <p className={help}>{modelMessage || 'Model names change often. Load the list to see what your key can use today.'}</p>
+            </div>
+            <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <input type="checkbox" className="mt-0.5" checked={draft.useSearch} onChange={(e) => set({ useSearch: e.target.checked })} />
+              <span>
+                Search the web (Google Search grounding)
+                <span className={`block ${help}`}>
+                  Needed for documentation links and prices. Google bills search separately from tokens; check your plan. Without it, records get a description and tags only.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <input type="checkbox" className="mt-0.5" checked={draft.autoResearch} onChange={(e) => set({ autoResearch: e.target.checked })} />
+              <span>
+                Research straight away when the brand and model were read on the object
+                <span className={`block ${help}`}>Other items wait for you to check them first.</span>
+              </span>
+            </label>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className={sectionTitle}>Records</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelClass} htmlFor="language">Written in</label>
+                <select id="language" className={input} value={draft.language} onChange={(e) => set({ language: e.target.value as Settings['language'] })}>
+                  <option value="en">English</option>
+                  <option value="fr">Français</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="currency">Price currency</label>
+                <input id="currency" className={`${input} uppercase`} maxLength={3} value={draft.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
+              </div>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className={sectionTitle}>Photos</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={labelClass} htmlFor="analysis-size">Sent to the AI (px)</label>
+                <input id="analysis-size" type="number" min={512} max={2048} step={64} className={input} value={draft.analysisMaxSide} onChange={(e) => set({ analysisMaxSide: Number(e.target.value) })} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="thumb-size">Kept and sent to Notion (px)</label>
+                <input id="thumb-size" type="number" min={96} max={640} step={16} className={input} value={draft.thumbMaxSide} onChange={(e) => set({ thumbMaxSide: Number(e.target.value) })} />
+              </div>
+            </div>
+            <p className={help}>Longest side. Applies to photos added from now on. Small labels need the larger size to stay readable.</p>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className={sectionTitle}>Notion</h3>
+            <div>
+              <label className={labelClass} htmlFor="notion-key">Integration token</label>
+              <input
+                id="notion-key"
+                type="password"
+                autoComplete="off"
+                className={input}
+                value={draftKeys.notion}
+                onChange={(e) => setDraftKeys((k) => ({ ...k, notion: e.target.value }))}
+                placeholder="ntn_… or secret_…"
+              />
+              <p className={help}>Create an internal integration in Notion, then share your inventory table with it (••• &gt; Connections).</p>
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="notion-proxy">Proxy URL</label>
+              <input
+                id="notion-proxy"
+                className={input}
+                value={draft.notionProxyUrl}
+                onChange={(e) => set({ notionProxyUrl: e.target.value })}
+                placeholder="https://your-worker.workers.dev/?"
+              />
+              <p className={help}>
+                Notion refuses calls made directly from a browser. Deploy proxy/cloudflare-worker.js on your own Cloudflare account and paste its address here, ending in “/?”.
+                {isLocalHost() && (
+                  <>
+                    {' '}Running locally, you can use the built-in one:{' '}
+                    <button type="button" className="underline" onClick={() => set({ notionProxyUrl: LOCAL_PROXY })}>{LOCAL_PROXY}</button>
+                  </>
+                )}
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3">
+          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700">
+            Cancel
+          </button>
+          <button onClick={save} className="rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-sm font-semibold text-white dark:text-slate-900">
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
