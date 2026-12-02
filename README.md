@@ -20,6 +20,8 @@ The two AI steps are separate on purpose. A photo is weaker evidence than a mode
 - A price is recorded only with the page it comes from, and with the date it was looked up.
 - When no web search backed an answer, the record keeps a description and tags but no links and no price.
 - A product picture found online is kept only if the browser can actually load it.
+- With Gemini, the research is two requests: one that searches and writes plain notes, one that turns the notes into a record. Asking for a search and a JSON answer in a single request makes Gemini skip the search or drop its sources.
+- A finished record with no description or no link is marked **Incomplete**, with a **Search the web again** button on the card and one for all of them above the list. A new search adds to a record and never erases what was already there.
 - Quantity is a suggestion. Counting three projectors works; counting a bin of LEDs does not.
 
 ## Setup

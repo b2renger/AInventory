@@ -148,3 +148,24 @@ export function itemLabel(item: Item): string {
   const brandModel = [item.brand, item.model].filter(Boolean).join(' ');
   return item.name || brandModel || 'Unidentified item';
 }
+
+/**
+ * What the web research was expected to fill in and did not, for a finished
+ * item. A price is listed but is often legitimately absent (discontinued gear).
+ */
+export function missingFields(item: Item): string[] {
+  if (item.status !== 'done') return [];
+  const missing: string[] = [];
+  if (!item.description.trim()) missing.push('description');
+  if (item.tags.length === 0) missing.push('tags');
+  if (!item.documentationUrl) missing.push('documentation');
+  if (!item.productUrl) missing.push('product page');
+  if (item.priceAmount === null) missing.push('price');
+  return missing;
+}
+
+/** Finished, but with no description or no link at all: worth searching again. */
+export function isIncomplete(item: Item): boolean {
+  if (item.status !== 'done') return false;
+  return !item.description.trim() || (!item.documentationUrl && !item.productUrl);
+}

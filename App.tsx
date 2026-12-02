@@ -12,20 +12,21 @@ import * as ai from './services/ai';
 import { MAX_PHOTOS_PER_ITEM } from './services/gemini';
 import { downloadFile, exportFilename, fromJson, toCsv, toJson } from './services/export';
 import { Keys, Settings, loadKeys, loadSettings, providerProblem, saveKeys, saveSettings } from './services/settings';
-import { Item, ItemStatus, itemLabel, newItem } from './types';
+import { Item, isIncomplete, itemLabel, newItem } from './types';
 
 const THEME_KEY = 'ainventory-theme';
 /** Items analysed at the same time. More than this mostly earns rate-limit errors. */
 const CONCURRENCY = 2;
 const SAVE_DELAY_MS = 500;
 
-type Filter = 'all' | 'review' | 'done' | 'error';
+type Filter = 'all' | 'review' | 'incomplete' | 'done' | 'error';
 
-const FILTERS: { id: Filter; label: string; match: (status: ItemStatus) => boolean }[] = [
+const FILTERS: { id: Filter; label: string; match: (item: Item) => boolean }[] = [
   { id: 'all', label: 'All', match: () => true },
-  { id: 'review', label: 'To check', match: (s) => s === 'review' },
-  { id: 'done', label: 'Done', match: (s) => s === 'done' },
-  { id: 'error', label: 'Errors', match: (s) => s === 'error' },
+  { id: 'review', label: 'To check', match: (i) => i.status === 'review' },
+  { id: 'incomplete', label: 'Incomplete', match: (i) => isIncomplete(i) },
+  { id: 'done', label: 'Done', match: (i) => i.status === 'done' && !isIncomplete(i) },
+  { id: 'error', label: 'Errors', match: (i) => i.status === 'error' },
 ];
 
 function initialDarkMode(): boolean {
@@ -137,21 +138,28 @@ const App: React.FC = () => {
         // Re-read the item: the user may have edited it while the search ran.
         const latest = itemsRef.current.find((i) => i.id === id);
         if (!latest) return;
+        // A new search adds to the record; it never erases what an earlier
+        // search or the user had already filled in.
+        const hasPrice = r.priceAmount !== null;
+        const kept = {
+          documentationUrl: r.documentationUrl || latest.documentationUrl,
+          productUrl: r.productUrl || latest.productUrl,
+          priceSourceUrl: hasPrice ? r.priceSourceUrl : latest.priceSourceUrl,
+        };
+        const keptUrls = Object.values(kept);
         patchItem(id, {
           status: 'done',
           description: r.description || latest.description,
           tags: r.tags.length > 0 ? r.tags : latest.tags,
-          documentationUrl: r.documentationUrl,
-          productUrl: r.productUrl,
-          priceAmount: r.priceAmount,
-          priceCurrency: r.priceCurrency,
-          priceSourceUrl: r.priceSourceUrl,
-          priceDate: r.priceAmount !== null ? new Date().toISOString().slice(0, 10) : '',
-          imageUrl,
-          match: r.match,
-          grounded: outcome.grounded,
-          unverifiedUrls: outcome.unverifiedUrls,
-          sources: outcome.sources,
+          ...kept,
+          priceAmount: hasPrice ? r.priceAmount : latest.priceAmount,
+          priceCurrency: hasPrice ? r.priceCurrency : latest.priceCurrency,
+          priceDate: hasPrice ? new Date().toISOString().slice(0, 10) : latest.priceDate,
+          imageUrl: imageUrl || latest.imageUrl,
+          match: outcome.grounded ? r.match : latest.match ?? r.match,
+          grounded: outcome.grounded || latest.grounded === true,
+          unverifiedUrls: Array.from(new Set([...outcome.unverifiedUrls, ...latest.unverifiedUrls])).filter((url) => keptUrls.includes(url)),
+          sources: outcome.sources.length > 0 ? outcome.sources : latest.sources,
           modelUsed: outcome.modelUsed,
         });
       } catch (err: any) {
@@ -405,6 +413,13 @@ const App: React.FC = () => {
     [commit, processWaiting],
   );
 
+  /** Runs the web research again on every finished item it left empty. Oldest first. */
+  const handleResearchIncomplete = useCallback(() => {
+    for (const item of [...itemsRef.current].reverse()) {
+      if (isIncomplete(item)) enqueue(item.id, 'research');
+    }
+  }, [enqueue]);
+
   const handleSaveSettings = useCallback(
     (nextSettings: Settings, nextKeys: Keys) => {
       setSettings(nextSettings);
@@ -428,11 +443,9 @@ const App: React.FC = () => {
   // --- View -------------------------------------------------------------------
 
   const counts = useMemo(() => {
-    const out: Record<Filter, number> = { all: items.length, review: 0, done: 0, error: 0 };
+    const out: Record<Filter, number> = { all: 0, review: 0, incomplete: 0, done: 0, error: 0 };
     for (const item of items) {
-      if (item.status === 'review') out.review++;
-      else if (item.status === 'done') out.done++;
-      else if (item.status === 'error') out.error++;
+      for (const f of FILTERS) if (f.match(item)) out[f.id]++;
     }
     return out;
   }, [items]);
@@ -441,7 +454,7 @@ const App: React.FC = () => {
     const match = FILTERS.find((f) => f.id === filter)!.match;
     const needle = query.trim().toLowerCase();
     return items.filter((item) => {
-      if (!match(item.status)) return false;
+      if (!match(item)) return false;
       if (!needle) return true;
       return [item.name, item.brand, item.model, item.category, item.location, item.description, item.tags.join(' '), item.serial]
         .join(' ')
@@ -511,6 +524,20 @@ const App: React.FC = () => {
                 {activeJobs > 0 && ` · ${activeJobs} in progress`}
               </span>
             </div>
+            {counts.incomplete > 0 && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {counts.incomplete} item{counts.incomplete === 1 ? ' has' : 's have'} no description or no link after the web search.
+                </span>
+                <button
+                  onClick={handleResearchIncomplete}
+                  disabled={Boolean(problem)}
+                  className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 font-semibold text-white dark:text-slate-900 disabled:opacity-50"
+                >
+                  Search the web again for {counts.incomplete === 1 ? 'it' : `all ${counts.incomplete}`}
+                </button>
+              </div>
+            )}
             <input
               type="search"
               value={query}

@@ -6,9 +6,13 @@ import { Identification, Research, extractJsonObject, isUrlBacked, toIdentificat
 import {
   IDENTIFY_SCHEMA,
   IDENTIFY_SYSTEM_PROMPT,
+  RESEARCH_FROM_NOTES_SYSTEM_PROMPT,
+  RESEARCH_NOTES_SYSTEM_PROMPT,
   RESEARCH_SCHEMA,
   RESEARCH_SYSTEM_PROMPT,
   buildIdentifyPrompt,
+  buildResearchFromNotesPrompt,
+  buildResearchNotesPrompt,
   buildResearchPrompt,
 } from './prompt';
 import { GEMINI_FALLBACK_MODELS, Settings } from './settings';
@@ -196,27 +200,27 @@ export async function identifyItem(
 // Step 2: research on the web
 // ---------------------------------------------------------------------------
 
-interface ResearchMode {
-  search: boolean;
-  urlContext: boolean;
-  schema: boolean;
-}
-
 /**
- * Tried in order; a 400 moves to the next one. Which models accept built-in
- * tools together with a response schema has changed between releases, so this
- * is discovered rather than assumed. The last mode has no web access at all:
- * it is the fallback for a key or model that cannot search.
+ * Research is done in two requests, on purpose.
+ *
+ * Asking Gemini for JSON and for Google Search in the same request does not
+ * work reliably: the search is silently skipped, or its sources are left out
+ * of the response, and the answer then comes from the model's memory. So:
+ *
+ *   1. a request WITH Google Search and NO output format, which returns plain
+ *      notes together with the list of sources it used;
+ *   2. a request with NO tools and a JSON schema, which only turns those notes
+ *      into a record.
  */
-const SEARCH_MODES: ResearchMode[] = [
-  { search: true, urlContext: true, schema: true },
-  { search: true, urlContext: false, schema: true },
-  { search: true, urlContext: false, schema: false },
-];
-const OFFLINE_MODE: ResearchMode = { search: false, urlContext: false, schema: true };
 
-/** The mode that last worked for a model, so later items skip the failed ones. */
-const workingMode = new Map<string, number>();
+/** Tool sets for the first request; a 400 moves to the next one. */
+const NOTE_TOOLS: any[][] = [
+  [{ google_search: {} }, { url_context: {} }],
+  [{ google_search: {} }],
+];
+
+/** The tool set that last worked for a model, so later items skip the refused ones. */
+const workingTools = new Map<string, number>();
 
 export interface ResearchOutcome {
   research: Research;
@@ -230,79 +234,97 @@ export interface ResearchOutcome {
 
 export type Identity = Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>;
 
-async function researchWithModel(identity: Identity, settings: Settings, apiKey: string, model: string): Promise<Omit<ResearchOutcome, 'modelUsed'>> {
-  const modes = settings.useSearch ? [...SEARCH_MODES, OFFLINE_MODE] : [OFFLINE_MODE];
-  const first = settings.useSearch ? workingMode.get(model) ?? 0 : 0;
+function withoutWebFields(research: Research): Research {
+  return { ...research, documentationUrl: '', productUrl: '', priceAmount: null, priceCurrency: '', priceSourceUrl: '', imageUrl: '', match: 'none' };
+}
+
+/** Turns text (notes, or nothing) into a record. No tools, so a schema is safe. */
+async function formatRecord(apiKey: string, model: string, system: string, prompt: string, fallbackCurrency: string): Promise<Research> {
   let lastError = '';
-
-  for (let i = first; i < modes.length; i++) {
-    const mode = modes[i];
-
-    const tools: any[] = [];
-    if (mode.search) tools.push({ google_search: {} });
-    if (mode.urlContext) tools.push({ url_context: {} });
-
-    const generationConfig: any = { temperature: 0.2 };
-    if (mode.schema) {
+  for (const withSchema of [true, false]) {
+    const generationConfig: any = { temperature: 0.1 };
+    if (withSchema) {
       generationConfig.responseMimeType = 'application/json';
       generationConfig.responseSchema = RESEARCH_SCHEMA;
     }
+    const result = await generate(
+      apiKey,
+      model,
+      { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig },
+      90_000,
+    );
+    if (result.ok) return toResearch(extractJsonObject(result.text), fallbackCurrency);
+    lastError = result.badRequest;
+  }
+  throw new Error(`Gemini refused the request: ${lastError || 'unknown error'}`);
+}
 
-    const body: any = {
-      systemInstruction: { parts: [{ text: RESEARCH_SYSTEM_PROMPT }] },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: buildResearchPrompt(identity, { language: settings.language, currency: settings.currency, withWeb: mode.search }) }],
-        },
-      ],
-      generationConfig,
-    };
-    if (tools.length > 0) body.tools = tools;
+/** A description and tags from what the model knows, when the web is not available. */
+async function researchOffline(identity: Identity, settings: Settings, apiKey: string, model: string): Promise<Omit<ResearchOutcome, 'modelUsed'>> {
+  const research = await formatRecord(
+    apiKey,
+    model,
+    RESEARCH_SYSTEM_PROMPT,
+    buildResearchPrompt(identity, { language: settings.language, currency: settings.currency, withWeb: false }),
+    settings.currency,
+  );
+  // Nothing was looked up, so links and prices would be recollection.
+  return { research: withoutWebFields(research), sources: [], grounded: false, unverifiedUrls: [] };
+}
 
+async function researchWithModel(identity: Identity, settings: Settings, apiKey: string, model: string): Promise<Omit<ResearchOutcome, 'modelUsed'>> {
+  if (!settings.useSearch) return researchOffline(identity, settings, apiKey, model);
+
+  // --- 1. Search, and take notes in plain text -------------------------------
+  let notes: CallResult | null = null;
+  for (let i = workingTools.get(model) ?? 0; i < NOTE_TOOLS.length; i++) {
     let result: CallResult;
     try {
-      result = await generate(apiKey, model, body, 120_000);
+      result = await generate(
+        apiKey,
+        model,
+        {
+          systemInstruction: { parts: [{ text: RESEARCH_NOTES_SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: buildResearchNotesPrompt(identity, { language: settings.language, currency: settings.currency }) }] }],
+          tools: NOTE_TOOLS[i],
+          generationConfig: { temperature: 0.2 },
+        },
+        120_000,
+      );
     } catch (err) {
-      if (err instanceof AiRateLimitError && mode.search) {
-        throw new AiRateLimitError(
-          `${err.message} If your key has no Google Search quota, turn off "Search the web" in Settings.`,
-        );
+      if (err instanceof AiRateLimitError) {
+        throw new AiRateLimitError(`${err.message} If your key has no Google Search quota, turn off "Search the web" in Settings.`);
       }
       throw err;
     }
-    if (!result.ok) {
-      lastError = result.badRequest;
-      continue;
+    if (result.ok) {
+      workingTools.set(model, i);
+      notes = result;
+      break;
     }
-    // Only search modes are remembered: one refused search must not turn the
-    // web off for the rest of the session.
-    if (mode.search) workingMode.set(model, i);
-
-    const research = toResearch(extractJsonObject(result.text), settings.currency);
-    const sources = readSources(result.candidate);
-    const fetchedUrls = readFetchedUrls(result.candidate);
-    // The model may answer from memory even with the tool on: only a response
-    // that lists search results counts as grounded.
-    const grounded = mode.search && (sources.length > 0 || fetchedUrls.length > 0);
-
-    if (!grounded) {
-      // Nothing was looked up, so links and prices would be recollection.
-      return {
-        research: { ...research, documentationUrl: '', productUrl: '', priceAmount: null, priceCurrency: '', priceSourceUrl: '', imageUrl: '', match: 'none' },
-        sources: [],
-        grounded: false,
-        unverifiedUrls: [],
-      };
-    }
-
-    const unverifiedUrls = [research.documentationUrl, research.productUrl, research.priceSourceUrl]
-      .filter((url, index, all) => url && all.indexOf(url) === index)
-      .filter((url) => !isUrlBacked(url, sources, fetchedUrls));
-    return { research, sources, grounded: true, unverifiedUrls };
   }
+  // This model or key does not take the search tool at all.
+  if (!notes) return researchOffline(identity, settings, apiKey, model);
 
-  throw new Error(`Gemini refused the request: ${lastError || 'unknown error'}`);
+  const sources = readSources(notes.candidate);
+  const fetchedUrls = readFetchedUrls(notes.candidate);
+  // The model may answer from memory even with the tool on: only a response
+  // that lists what it found counts as grounded.
+  if (sources.length === 0 && fetchedUrls.length === 0) return researchOffline(identity, settings, apiKey, model);
+
+  // --- 2. Turn the notes into a record ----------------------------------------
+  const research = await formatRecord(
+    apiKey,
+    model,
+    RESEARCH_FROM_NOTES_SYSTEM_PROMPT,
+    buildResearchFromNotesPrompt(identity, notes.text, fetchedUrls, { language: settings.language, currency: settings.currency }),
+    settings.currency,
+  );
+
+  const unverifiedUrls = [research.documentationUrl, research.productUrl, research.priceSourceUrl]
+    .filter((url, index, all) => url && all.indexOf(url) === index)
+    .filter((url) => !isUrlBacked(url, sources, fetchedUrls));
+  return { research, sources, grounded: true, unverifiedUrls };
 }
 
 export async function researchItem(identity: Identity, settings: Settings, apiKey: string): Promise<ResearchOutcome> {

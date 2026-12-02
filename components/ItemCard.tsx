@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CATEGORIES, CONDITIONS, Category, Condition, Item, itemLabel } from '../types';
+import { CATEGORIES, CONDITIONS, Category, Condition, Item, isIncomplete, itemLabel, missingFields } from '../types';
 import { MAX_PHOTOS_PER_ITEM } from '../services/gemini';
 import { CameraIcon, CheckIcon, ExternalLinkIcon, RetryIcon, SearchIcon, TrashIcon, WarningIcon } from './common/Icons';
 import { Spinner } from './common/Spinner';
@@ -39,7 +39,9 @@ function StatusBadge({ item }: { item: Item }) {
     case 'researching':
       return <span className={`${base} bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200`}><Spinner className="h-3 w-3 border-current" /> Researching</span>;
     case 'done':
-      return <span className={`${base} bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200`}><CheckIcon className="h-3 w-3" /> Done</span>;
+      return isIncomplete(item)
+        ? <span className={`${base} bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200`}>Incomplete</span>
+        : <span className={`${base} bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200`}><CheckIcon className="h-3 w-3" /> Done</span>;
     default:
       return <span className={`${base} bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200`}>Error</span>;
   }
@@ -101,6 +103,8 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onChange, onResearch, 
   const subline = [item.category, `× ${item.quantity}`, item.location].filter(Boolean).join(' · ');
   const identified = item.status !== 'queued' && item.status !== 'identifying';
   const canAddPhoto = item.photos.length < MAX_PHOTOS_PER_ITEM;
+  const missing = missingFields(item);
+  const incomplete = isIncomplete(item);
 
   return (
     <article className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm animate-fade-in overflow-hidden">
@@ -277,6 +281,28 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onChange, onResearch, 
                 </div>
               )}
 
+              {missing.length > 0 && (
+                <div className={`rounded-lg border p-3 text-sm flex flex-wrap items-center justify-between gap-2 ${
+                  incomplete
+                    ? 'bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}>
+                  <span>
+                    {incomplete ? 'The web search did not fill this record. ' : ''}Not found: {missing.join(', ')}.
+                    <span className="block text-xs opacity-80">
+                      A corrected brand or model, or a note for the AI, gives the next search more to go on.
+                    </span>
+                  </span>
+                  <button
+                    onClick={() => onResearch(item.id)}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white dark:text-slate-900 disabled:opacity-50"
+                  >
+                    <SearchIcon className="h-4 w-4" /> Search the web again
+                  </button>
+                </div>
+              )}
+
               <div className="grid gap-3">
                 <Field label="Description">
                   <textarea className={`${input} min-h-[5rem]`} value={item.description} onChange={(e) => set({ description: e.target.value })} />
@@ -351,7 +377,7 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onChange, onResearch, 
                 }
               >
                 <SearchIcon className="h-4 w-4" />
-                {item.status === 'review' ? 'Looks right, research it' : 'Research again'}
+                {item.status === 'review' ? 'Looks right, search the web' : 'Search the web again'}
               </button>
             )}
             <button onClick={() => onIdentify(item.id)} disabled={busy} className={secondary}>

@@ -82,6 +82,33 @@ Rules:
 - Every URL you return must be one you actually saw in the results or opened. If you did not find one, return an empty string. Never build a URL from a pattern.
 ${RESEARCH_FIELD_RULES}`;
 
+/** First of two requests with Gemini: search, and write notes in plain text. */
+export const RESEARCH_NOTES_SYSTEM_PROMPT = `You research one piece of technical equipment on the web for an inventory. You MUST use Google Search: search for the exact brand and model, then open the most relevant pages when you can.
+
+Write your findings as plain notes under these headings, in this order. Do not write JSON.
+
+WHAT IT IS: one or two sentences.
+KEY SPECIFICATIONS: the main figures (power, resolution, channels, connectors, voltage, dimensions...).
+USE: what it is used for.
+DOCUMENTATION: the full URL of the manufacturer's manual, datasheet or documentation page.
+PRODUCT PAGE: the full URL of the manufacturer's product page, or a major retailer's page for this exact model.
+PRICE: the current price of one new unit, its currency, and the full URL of the page that shows it.
+PICTURE: a direct link to a product picture, if you saw one.
+MATCH: "exact", "similar" or "none", and one line saying why.
+
+Rules:
+- Report ONLY what the search results and the pages say. Do not fill gaps from memory.
+- Write every URL in full, exactly as you found it. Never build a URL from a pattern.
+- When something was not found, write "not found" under its heading. Never guess a price.`;
+
+/** Second request: turn those notes into the record. */
+export const RESEARCH_FROM_NOTES_SYSTEM_PROMPT = `You complete an inventory record for one piece of technical equipment from research notes taken on the web.
+
+Rules:
+- Use ONLY what the notes say. Do not add anything from memory.
+- Copy URLs exactly as they are written in the notes. Where the notes say "not found", return an empty string, or null for the price.
+${RESEARCH_FIELD_RULES}`;
+
 /** For a model that cannot search: the results are handed to it in the prompt. */
 export const RESEARCH_FROM_RESULTS_SYSTEM_PROMPT = `You complete an inventory record for one piece of technical equipment from a list of web search results.
 
@@ -188,3 +215,36 @@ function toJsonSchema(schema: any): any {
 
 export const IDENTIFY_JSON_SCHEMA = toJsonSchema(IDENTIFY_SCHEMA);
 export const RESEARCH_JSON_SCHEMA = toJsonSchema(RESEARCH_SCHEMA);
+
+/** The user message of the note-taking request. */
+export function buildResearchNotesPrompt(
+  item: Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>,
+  opts: { language: OutputLanguage; currency: string },
+): string {
+  return `Look this equipment up on the web and write your notes.
+
+${describeIdentity(item)}
+
+Write the notes in ${languageName(opts.language)}. Look for a price in ${opts.currency} first.`;
+}
+
+/** The user message of the request that turns notes into a record. */
+export function buildResearchFromNotesPrompt(
+  item: Pick<Item, 'name' | 'brand' | 'model' | 'category' | 'visibleText' | 'hint'>,
+  notes: string,
+  openedUrls: string[],
+  opts: { language: OutputLanguage; currency: string },
+): string {
+  const opened = openedUrls.length > 0 ? `\nPages that were opened during the research:\n${openedUrls.slice(0, 10).join('\n')}\n` : '';
+  return `Complete the record of this equipment from the research notes below.
+
+${describeIdentity(item)}
+
+Research notes:
+"""
+${notes.slice(0, 12000)}
+"""
+${opened}
+Write "description" and "tags" in ${languageName(opts.language)}. Prices in ${opts.currency}.
+JSON keys: "description", "tags", "documentationUrl", "productUrl", "priceAmount", "priceCurrency", "priceSourceUrl", "imageUrl", "match".`;
+}
