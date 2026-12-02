@@ -17,6 +17,9 @@ export type ProviderId = 'gemini' | 'openai-compatible';
 /** Where the research step gets web results when the model cannot search itself. */
 export type WebSearchMode = 'jina' | 'none';
 
+/** The same choice for Gemini, which can also search with Google itself. */
+export type GeminiSearchMode = 'google' | 'jina' | 'none';
+
 export interface OpenAICompatibleSettings {
   presetId: string;
   baseUrl: string;
@@ -27,8 +30,8 @@ export interface Settings {
   provider: ProviderId;
 
   geminiModel: string;
-  /** Google Search grounding for the research step (Gemini only). */
-  useSearch: boolean;
+  /** Where Gemini's research step gets its web results. */
+  geminiSearch: GeminiSearchMode;
 
   openai: OpenAICompatibleSettings;
   /** Web results for the research step with an OpenAI-compatible provider. */
@@ -159,7 +162,7 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 export const DEFAULT_SETTINGS: Settings = {
   provider: 'gemini',
   geminiModel: DEFAULT_GEMINI_MODEL,
-  useSearch: true,
+  geminiSearch: 'google',
   openai: { presetId: 'groq', baseUrl: OPENAI_PRESETS[0].baseUrl, model: '' },
   webSearch: 'jina',
   language: 'en',
@@ -195,6 +198,10 @@ export function loadSettings(): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS, ...stored, openai: { ...DEFAULT_SETTINGS.openai, ...(stored.openai ?? {}) } };
   if (s.provider !== 'openai-compatible') s.provider = 'gemini';
   if (s.webSearch !== 'none') s.webSearch = 'jina';
+  if (!['google', 'jina', 'none'].includes(s.geminiSearch)) s.geminiSearch = 'google';
+  // Settings saved before this choice existed had an on/off switch.
+  if (stored.geminiSearch === undefined && stored.useSearch === false) s.geminiSearch = 'none';
+  delete (s as any).useSearch;
   s.analysisMaxSide = clamp(s.analysisMaxSide, 512, 2048, DEFAULT_SETTINGS.analysisMaxSide);
   s.thumbMaxSide = clamp(s.thumbMaxSide, 96, 640, DEFAULT_SETTINGS.thumbMaxSide);
   s.currency = String(s.currency || 'EUR').toUpperCase().slice(0, 3);

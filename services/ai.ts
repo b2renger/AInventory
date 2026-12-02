@@ -33,5 +33,5 @@ export async function research(identity: Identity, settings: Settings, keys: Key
   if (settings.provider === 'openai-compatible') {
     return researchWithOpenAICompatible(identity, settings, endpointFor(settings, keys), keys.jina);
   }
-  return researchItem(identity, settings, keys.gemini);
+  return researchItem(identity, settings, keys.gemini, keys.jina);
 }

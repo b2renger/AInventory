@@ -85,6 +85,8 @@ export interface Item {
   /** URLs in this record that no search result or page fetch backs up. */
   unverifiedUrls: string[];
   sources: Source[];
+  /** What happened with the last web search, when there is something to tell. */
+  researchNote?: string;
   /** Model that wrote the research, when it differs from the selected one. */
   modelUsed?: string;
 

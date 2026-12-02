@@ -68,24 +68,26 @@ const SAMPLE = { name: 'Arduino Uno R3', brand: 'Arduino', model: 'Uno R3', cate
 
 export async function testWebSearch(settings: Settings, keys: Keys): Promise<TestResult> {
   try {
-    if (settings.provider === 'gemini') {
+    const mode = settings.provider === 'gemini' ? settings.geminiSearch : settings.webSearch;
+    if (mode === 'none') return { ok: false, message: 'Web search is set to “None”. Choose a search service to test it.' };
+
+    if (mode === 'google') {
       if (!keys.gemini) return { ok: false, message: 'Add your Gemini API key first.' };
-      if (!settings.useSearch) return { ok: false, message: 'Web search is turned off. Tick “Search the web” to test it.' };
       const outcome = await ai.research(SAMPLE, settings, keys);
       if (!outcome.grounded) {
         return {
           ok: false,
-          message: `${outcome.modelUsed || settings.geminiModel} answered without any search result. This model or this key probably does not include Google Search grounding. Try another model, or check the plan of your key. Until then, records get a description and tags only.`,
+          message: `${outcome.detail ?? 'Gemini answered without any search result.'} Until this works, records get a description and tags only. Two ways out: set “Web search” to Jina Search, or enable billing on your Google key.`,
         };
       }
       const link = outcome.research.documentationUrl || outcome.research.productUrl;
+      const count = outcome.sources.length;
       return {
         ok: true,
-        message: `Success. Google Search returned ${outcome.sources.length} result${outcome.sources.length === 1 ? '' : 's'} for “Arduino Uno R3”${link ? `, and the record links to ${new URL(link).hostname}` : ''}.`,
+        message: `Success. Google Search answered for “Arduino Uno R3”${count > 0 ? ` with ${count} source${count === 1 ? '' : 's'}` : ''}${link ? `, and the record links to ${new URL(link).hostname}` : ''}.${outcome.detail ? ` ${outcome.detail}` : ''}`,
       };
     }
 
-    if (settings.webSearch !== 'jina') return { ok: false, message: 'Web search is set to “None”. Choose Jina Search to test it.' };
     const results = await searchWeb('Arduino Uno R3', keys.jina, settings.language);
     if (results.length === 0) {
       return { ok: false, message: 'Jina answered, but with no result the app could read. Records would get a description and tags only.' };
@@ -97,7 +99,8 @@ export async function testWebSearch(settings: Settings, keys: Keys): Promise<Tes
   } catch (err: any) {
     const message = err?.message || 'The test request failed.';
     // A browser reports a blocked cross-origin call as a plain network failure.
-    const blocked = /could not reach/i.test(message) && settings.provider !== 'gemini';
+    const usesJina = (settings.provider === 'gemini' ? settings.geminiSearch : settings.webSearch) === 'jina';
+    const blocked = /could not reach/i.test(message) && usesJina;
     return {
       ok: false,
       message: blocked ? `${message} Jina may be refusing calls from this page (${origin()}).` : message,

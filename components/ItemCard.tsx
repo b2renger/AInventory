@@ -160,7 +160,11 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onChange, onResearch, 
           {item.status === 'done' && item.grounded === false && (
             <p className="rounded-lg bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 p-3 text-sm text-amber-900 dark:text-amber-100">
               No web search backed this record, so it has no links and no price. The description comes from the model alone.
+              {item.researchNote && <span className="mt-1 block">{item.researchNote}</span>}
             </p>
+          )}
+          {item.status === 'done' && item.grounded && item.researchNote && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{item.researchNote}</p>
           )}
           {item.status === 'done' && item.grounded && item.match && item.match !== 'exact' && (
             <p className="rounded-lg bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 p-3 text-sm text-amber-900 dark:text-amber-100">

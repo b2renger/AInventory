@@ -160,6 +160,7 @@ const App: React.FC = () => {
           grounded: outcome.grounded || latest.grounded === true,
           unverifiedUrls: Array.from(new Set([...outcome.unverifiedUrls, ...latest.unverifiedUrls])).filter((url) => keptUrls.includes(url)),
           sources: outcome.sources.length > 0 ? outcome.sources : latest.sources,
+          researchNote: outcome.detail,
           modelUsed: outcome.modelUsed,
         });
       } catch (err: any) {

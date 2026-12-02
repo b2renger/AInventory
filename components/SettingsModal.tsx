@@ -162,6 +162,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
     setNotionTest(IDLE_TEST);
   };
 
+  const jinaKeyField = (
+    <div className="mt-3">
+      <label htmlFor="jina-key" className={labelClass}>Jina API key</label>
+      <input
+        id="jina-key"
+        type="password"
+        autoComplete="off"
+        value={draftKeys.jina}
+        onChange={(e) => setKey({ jina: e.target.value })}
+        placeholder="jina_…"
+        className={input}
+      />
+      <p className={hint}>A new key comes with free tokens, and every search takes a fixed amount from that balance. The test below runs one search.</p>
+      <HelpLinks links={[
+        { label: 'Get a key (jina.ai)', href: 'https://jina.ai/api-dashboard' },
+        { label: 'Step-by-step guide', href: guideUrl('jina-search') },
+      ]} />
+    </div>
+  );
+
   const listMessage = listStatus.message && (
     <p className={`mt-2 text-xs ${listStatus.error ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>{listStatus.message}</p>
   );
@@ -242,15 +262,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
                   {listMessage}
                 </div>
 
-                <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-                  <input type="checkbox" checked={draft.useSearch} onChange={(e) => set({ useSearch: e.target.checked })} className="mt-1" />
-                  <span>
-                    Search the web (Google Search grounding)
-                    <span className="block text-xs text-slate-500 dark:text-slate-400">
-                      Needed for documentation links and prices. Google counts and bills searches separately from the model itself, and not every key or model includes it. Use the test below to find out for yours. Without it, records get a description and tags only.
-                    </span>
-                  </span>
-                </label>
+                <div>
+                  <label htmlFor="gemini-search" className={labelClass}>Web search for documentation and prices</label>
+                  <select id="gemini-search" value={draft.geminiSearch} onChange={(e) => set({ geminiSearch: e.target.value as Settings['geminiSearch'] })} className={input}>
+                    <option value="google">Google Search (through Gemini)</option>
+                    <option value="jina">Jina Search (s.jina.ai)</option>
+                    <option value="none">None: description and tags only</option>
+                  </select>
+                  {draft.geminiSearch === 'google' && (
+                    <p className={hint}>
+                      Gemini searches Google itself. On a <strong>free</strong> key, Google does not include search with Gemini 3 models, and gives no error: the model just answers from memory. When that happens the app asks a Gemini 2.5 Flash model to run the search instead, which the free tier does include (with a daily limit). On a key with billing enabled, your chosen model searches. The test below says which case you are in.
+                    </p>
+                  )}
+                  {draft.geminiSearch === 'jina' && (
+                    <p className={hint}>
+                      The app searches with Jina for the brand and model, then gives the titles, links and snippets to Gemini. The brand and model of each object are sent to jina.ai.
+                    </p>
+                  )}
+                  {draft.geminiSearch === 'jina' && jinaKeyField}
+                </div>
                 <HelpLinks links={[{ label: 'Gemini pricing and free tier (Google)', href: 'https://ai.google.dev/gemini-api/docs/pricing' }]} />
               </div>
             )}
@@ -343,27 +373,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
                   <p className={hint}>
                     These models cannot search the web. With Jina Search, the app searches for the brand and model, then gives the titles, links and snippets to your model. The brand and model of each object are sent to jina.ai.
                   </p>
-                  {draft.webSearch === 'jina' && (
-                    <div className="mt-3">
-                      <label htmlFor="jina-key" className={labelClass}>Jina API key</label>
-                      <input
-                        id="jina-key"
-                        type="password"
-                        autoComplete="off"
-                        value={draftKeys.jina}
-                        onChange={(e) => setKey({ jina: e.target.value })}
-                        placeholder="jina_…"
-                        className={input}
-                      />
-                      <p className={hint}>
-                        A new key comes with free tokens, and every search takes a fixed amount from that balance. The test below runs one search.
-                      </p>
-                      <HelpLinks links={[
-                        { label: 'Get a key (jina.ai)', href: 'https://jina.ai/api-dashboard' },
-                        { label: 'Step-by-step guide', href: guideUrl('jina-search') },
-                      ]} />
-                    </div>
-                  )}
+                  {draft.webSearch === 'jina' && jinaKeyField}
                 </div>
               </div>
             )}
@@ -376,7 +386,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
               <TestButton label="Test the web search" busyLabel="Searching…" state={searchTest} onRun={runSearchTest} />
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {draft.provider === 'gemini'
-                  ? 'Looks up “Arduino Uno R3” and reports whether Google Search really answered. Uses one or a few searches from your quota.'
+                  ? draft.geminiSearch === 'jina'
+                    ? 'Runs one Jina search for “Arduino Uno R3” from this browser.'
+                    : 'Looks up “Arduino Uno R3” and reports whether Google Search really answered, and through which model. Uses a few requests from your quota.'
                   : 'Runs one Jina search for “Arduino Uno R3” from this browser.'}
               </p>
             </div>

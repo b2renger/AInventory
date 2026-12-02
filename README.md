@@ -32,7 +32,7 @@ The step-by-step version, one section per service, is in [docs/SETUP.md](docs/SE
 
 **Settings > AI model** offers two choices.
 
-**Google Gemini (recommended).** Paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), press **Load list** and pick a model. Gemini searches the web itself (Google Search grounding), which Google bills separately from tokens: check the [pricing page](https://ai.google.dev/gemini-api/docs/pricing) for what your plan includes. With search turned off, records get a description and tags only.
+**Google Gemini (recommended).** Paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), press **Load list** and pick a model. For the web search, Gemini can search Google itself. Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing) lists that as not available on the free tier for Gemini 3 models and free with a daily limit for Gemini 2.5 Flash models, so on a free key the app has a 2.5 model run the search. Jina Search is the alternative. With search set to None, records get a description and tags only.
 
 **Other provider or local server.** Any OpenAI-compatible endpoint: Groq, OpenRouter, Mistral, Ollama, LM Studio, or a custom URL.
 

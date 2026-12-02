@@ -25,7 +25,13 @@ You need **one** AI option to analyse photos. Gemini is the quickest and the onl
 
 The free tier is limited per minute and per day; a "rate limit" error means wait or switch model.
 
-**Search the web** (Google Search grounding) is what gives records their documentation links and prices. Google counts and bills searches separately from the model, and not every key or model includes it: <https://ai.google.dev/gemini-api/docs/pricing>. The web search test tells you whether yours does. If it does not, turn the option off; records then get a description and tags only.
+**Web search** is what gives records their documentation links and prices. Three choices:
+
+- **Google Search (through Gemini).** Gemini searches Google itself. Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing) lists this as not available on the free tier for Gemini 3 models, and free of charge with a daily limit for the Gemini 2.5 Flash models. On a free key a Gemini 3 model gives no error: it answers from memory. The app detects that and asks a Gemini 2.5 Flash model to run the search, while your chosen model still writes the record. On a key with billing enabled, your chosen model searches.
+- **Jina Search.** The app runs the search itself and hands the results to Gemini. Needs a [Jina key](#jina-search).
+- **None.** Records get a description and tags only.
+
+**Test the web search** tells you which case you are in. A card whose search did not run says so, with the reason.
 
 ## Groq
 
@@ -69,7 +75,7 @@ Works only in a browser on the computer that runs LM Studio.
 
 ## Jina Search
 
-Only used with **Other provider or local server**. Those models cannot search the web, so the app runs the search itself and gives the titles, links and snippets to your model.
+Used with **Other provider or local server**, whose models cannot search the web, and optionally with Gemini. The app runs the search itself and gives the titles, links and snippets to your model.
 
 1. Open <https://jina.ai/api-dashboard> and get an API key. A new key comes with free tokens; every search takes a fixed amount from that balance.
 2. In the app: under **Web search for documentation and prices**, keep **Jina Search** and paste the key.
@@ -129,5 +135,5 @@ Each test makes one real request with the values typed in Settings, before you s
 | --- | --- | --- |
 | **Load list** | Asks the service for its models. | Wrong key, wrong endpoint URL, or a local server that does not allow this site. |
 | **Test the model with a photo** | Sends a small generated picture of a label and checks the model reads the code on it. | The model does not accept images, or the key cannot use it. |
-| **Test the web search** | Gemini: looks up "Arduino Uno R3" and checks Google Search really answered. Other providers: runs one Jina search. | Search is not included with your key or model, or the Jina key is missing or empty. |
+| **Test the web search** | Google Search: looks up "Arduino Uno R3" and reports whether Google really answered, and through which model. Jina: runs one search. | Google Search is not included with your key for any model the app tried, or the Jina key is missing or empty. |
 | **Test the Notion connection** | Checks, in order: Notion can be reached, it accepts the token, the connection sees a table. Reads only. | The message says which of the three failed and what to change. |
