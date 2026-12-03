@@ -5,6 +5,8 @@ import { testModel, testNotion, testWebSearch } from '../services/diagnostics';
 import {
   ON_DEVICE_MODELS,
   OnDeviceState,
+  RUN_MODE_LABELS,
+  resetRunModes,
   clearOnDeviceCache,
   getOnDeviceModel,
   getOnDeviceState,
@@ -78,7 +80,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
   const onDeviceModel = getOnDeviceModel(draft.onDeviceModel);
   const downloadOnDevice = () => {
     // The error, if any, is shown through the on-device state.
-    void preloadOnDevice(onDeviceModel.id).catch(() => undefined);
+    void preloadOnDevice(onDeviceModel.id, draft.onDeviceRun).catch(() => undefined);
   };
   const deleteOnDevice = async () => {
     if (!window.confirm('Delete the downloaded model files from this browser? They will be downloaded again when needed.')) return;
@@ -430,6 +432,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
                     { label: 'Model card (Hugging Face)', href: `https://huggingface.co/${onDeviceModel.repo}` },
                     { label: 'Step-by-step guide', href: guideUrl('on-this-device') },
                   ]} />
+                </div>
+
+                <div>
+                  <label htmlFor="ondevice-run" className={labelClass}>Run on</label>
+                  <select id="ondevice-run" value={draft.onDeviceRun} onChange={(e) => set({ onDeviceRun: e.target.value as Settings['onDeviceRun'] })} className={input}>
+                    <option value="auto">Automatic: find what works on this device</option>
+                    <option value="gpu">The graphics chip (WebGPU) only</option>
+                    <option value="cpu">The processor only (slow, most compatible)</option>
+                  </select>
+                  <p className={hint}>
+                    A phone’s graphics chip does not always survive a model. On Automatic, when a way of running crashes the app reloads the model another way (graphics chip, then graphics chip for text only, then processor) and remembers what worked.
+                    {onDevice.mode && ` Loaded now on ${RUN_MODE_LABELS[onDevice.mode]}.`}{' '}
+                    <button type="button" className="underline" onClick={() => resetRunModes()}>Forget what crashed</button>
+                  </p>
                 </div>
 
                 <ul className="list-disc pl-5 space-y-1 text-xs text-slate-500 dark:text-slate-400">

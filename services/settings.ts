@@ -36,6 +36,8 @@ export interface Settings {
   openai: OpenAICompatibleSettings;
   /** Id of the model run inside the browser (services/onDevice.ts). */
   onDeviceModel: string;
+  /** Where the in-browser model runs: 'auto' finds what works on this device. */
+  onDeviceRun: 'auto' | 'gpu' | 'cpu';
   /** Web results for the research step with a provider that cannot search itself. */
   webSearch: WebSearchMode;
 
@@ -167,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiSearch: 'google',
   openai: { presetId: 'groq', baseUrl: OPENAI_PRESETS[0].baseUrl, model: '' },
   onDeviceModel: 'visionpsy2-490m',
+  onDeviceRun: 'auto',
   webSearch: 'jina',
   language: 'en',
   currency: 'EUR',
@@ -201,6 +204,7 @@ export function loadSettings(): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS, ...stored, openai: { ...DEFAULT_SETTINGS.openai, ...(stored.openai ?? {}) } };
   if (s.provider !== 'openai-compatible' && s.provider !== 'on-device') s.provider = 'gemini';
   if (s.webSearch !== 'none') s.webSearch = 'jina';
+  if (!['auto', 'gpu', 'cpu'].includes(s.onDeviceRun)) s.onDeviceRun = 'auto';
   if (!['google', 'jina', 'none'].includes(s.geminiSearch)) s.geminiSearch = 'google';
   // Settings saved before this choice existed had an on/off switch.
   if (stored.geminiSearch === undefined && stored.useSearch === false) s.geminiSearch = 'none';

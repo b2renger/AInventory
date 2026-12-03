@@ -1,7 +1,7 @@
 import { TEST_LABEL, makeTestPhoto } from '../lib/image';
 import { proxyFetch } from '../lib/proxyFetch';
 import * as ai from './ai';
-import { getOnDeviceModel } from './onDevice';
+import { RUN_MODE_LABELS, getOnDeviceModel, getOnDeviceState } from './onDevice';
 import { searchWeb } from './search';
 import { Keys, Settings, providerProblem } from './settings';
 
@@ -51,7 +51,9 @@ export async function testModel(settings: Settings, keys: Keys): Promise<TestRes
     const name = modelUsed || modelName(settings);
     if (normalise(seen).includes(normalise(TEST_LABEL))) {
       const fallback = modelUsed ? ` (${modelName(settings)} was overloaded, so ${modelUsed} answered.)` : '';
-      return { ok: true, message: `Success. ${name} read the test label “${TEST_LABEL}” and returned a valid record.${fallback}` };
+      const mode = settings.provider === 'on-device' ? getOnDeviceState().mode : '';
+      const ranOn = mode ? ` It ran on ${RUN_MODE_LABELS[mode]}.` : '';
+      return { ok: true, message: `Success. ${name} read the test label “${TEST_LABEL}” and returned a valid record.${fallback}${ranOn}` };
     }
     return {
       ok: false,

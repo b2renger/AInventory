@@ -83,6 +83,8 @@ Works only in a browser on the computer that runs LM Studio.
 3. On Wi-Fi, tap **Download and load the model**. The files come from Hugging Face and stay in the browser's storage.
 4. Tap **Test the model with a photo**. The first run can take a few minutes.
 
+If it crashes: a phone's graphics chip does not always survive a model. With **Run on** set to Automatic, the app reloads the model another way (graphics chip, then graphics chip for text only, then processor only), tries again, and remembers what worked on this device. If every way crashes, the message lists what was tried and what the engine reported; that text is what to send when asking for help.
+
 What to expect:
 
 - It is slower and less accurate than Gemini. Reading a label is its strong point; counting and following a strict format are weaker.
