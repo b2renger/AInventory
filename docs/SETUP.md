@@ -10,6 +10,7 @@ You need **one** AI option to analyse photos. Gemini is the quickest and the onl
 - [Mistral](#mistral)
 - [Ollama](#ollama)
 - [LM Studio](#lm-studio)
+- [On this device](#on-this-device)
 - [Jina Search](#jina-search)
 - [Notion](#notion)
 - [Optional proxy](#optional-proxy)
@@ -72,6 +73,24 @@ Works only in a browser on the computer that runs LM Studio.
 2. In the server settings, turn on **Enable CORS**: <https://lmstudio.ai/docs/developer/core/server/settings>.
 3. In the app: service **LM Studio**, tap **Load list**, pick your model.
 4. Tap **Test the model with a photo**.
+
+## On this device
+
+**Experimental.** A small vision model that runs inside the browser, so photos never leave the device and no key is needed. It has not been confirmed on phones yet: the test button is how you find out whether yours can run it.
+
+1. In the app: **Settings > AI model**, choose **On this device, in the browser (experimental)**.
+2. Pick a model. Start with **VisionPsy2 490M** (about 360 MB); the 850M one (about 580 MB) needs more memory.
+3. On Wi-Fi, tap **Download and load the model**. The files come from Hugging Face and stay in the browser's storage.
+4. Tap **Test the model with a photo**. The first run can take a few minutes.
+
+What to expect:
+
+- It is slower and less accurate than Gemini. Reading a label is its strong point; counting and following a strict format are weaker.
+- With WebGPU (Chrome on a recent Android phone or a computer) it runs on the graphics chip. Without it, it runs on the processor, much more slowly.
+- It cannot search the web. Documentation and prices need [Jina Search](#jina-search), and a model this small writes weaker records from search results than Gemini does.
+- Up to two photos per item are read.
+
+How it works: the models are [VisionPsy2](https://huggingface.co/collections/qvac/visionpsy2) GGUF files, run by [wllama](https://github.com/ngxson/wllama), which is llama.cpp compiled to WebAssembly.
 
 ## Jina Search
 

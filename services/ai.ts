@@ -1,6 +1,7 @@
 import { Identity, ResearchOutcome, identifyItem, researchItem } from './gemini';
 import { Identification } from './json';
 import { Endpoint, identifyWithOpenAICompatible, researchWithOpenAICompatible } from './openaiCompatible';
+import { identifyOnDevice, researchOnDevice } from './onDevice';
 import { Keys, Settings, getPreset, presetName } from './settings';
 
 /**
@@ -23,6 +24,7 @@ export async function identify(
   settings: Settings,
   keys: Keys,
 ): Promise<{ identification: Identification; modelUsed?: string }> {
+  if (settings.provider === 'on-device') return identifyOnDevice(input, settings);
   if (settings.provider === 'openai-compatible') {
     return identifyWithOpenAICompatible(input, settings, endpointFor(settings, keys));
   }
@@ -30,6 +32,7 @@ export async function identify(
 }
 
 export async function research(identity: Identity, settings: Settings, keys: Keys): Promise<ResearchOutcome> {
+  if (settings.provider === 'on-device') return researchOnDevice(identity, settings, keys.jina);
   if (settings.provider === 'openai-compatible') {
     return researchWithOpenAICompatible(identity, settings, endpointFor(settings, keys), keys.jina);
   }

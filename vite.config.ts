@@ -137,7 +137,20 @@ export default defineConfig({
         navigateFallback: 'index.html',
         // Keep-alive and notification handling (public/sw-background.js).
         importScripts: ['sw-background.js'],
+        // The on-device model's engine is a large lazy chunk; it must not break the build.
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
+          {
+            // The on-device engine (llama.cpp as WebAssembly): kept after first use,
+            // so the on-device model also starts offline.
+            urlPattern: /\.wasm$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'on-device-engine',
+              expiration: { maxEntries: 4 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             // Styling is loaded from the Tailwind CDN; keep a copy for offline starts.
             urlPattern: /^https:\/\/cdn\.tailwindcss\.com\//,

@@ -40,7 +40,7 @@ The step-by-step version, one section per service, is in [docs/SETUP.md](docs/SE
 - These models cannot search the web. The app runs the search itself through [Jina Search](https://jina.ai) (your own Jina key) and hands the results to the model. The brand and model of each object are sent to jina.ai. Without it, records get a description and tags only.
 - Ollama and LM Studio only work in a browser on the computer that runs them, and must allow this site (`OLLAMA_ORIGINS` for Ollama, **Enable CORS** in LM Studio).
 
-There is no in-browser model. Reading a part number off a label and returning a strict record is beyond the small vision models a phone browser can run today, and they cannot search the web.
+**On this device (experimental).** A small vision model ([VisionPsy2](https://huggingface.co/collections/qvac/visionpsy2)) downloaded once and run inside the browser with [wllama](https://github.com/ngxson/wllama), on WebGPU when the browser has it. Photos never leave the device and no key is needed. It is slower and less accurate than Gemini, it cannot search the web (Jina Search fills that gap), and it has not been confirmed on phones: **Test the model with a photo** tells you whether your device can run it.
 
 ### Notion
 
@@ -101,7 +101,7 @@ In the repository settings, set **Pages > Source** to **GitHub Actions**, then p
 | `lib/image.ts` | Resizing and base64 handling |
 | `lib/store.ts` | IndexedDB storage |
 | `services/ai.ts` | Picks the provider for the two steps |
-| `services/gemini.ts`, `services/openaiCompatible.ts`, `services/search.ts` | Gemini, OpenAI-compatible endpoints, Jina web search |
+| `services/gemini.ts`, `services/openaiCompatible.ts`, `services/onDevice.ts`, `services/search.ts` | Gemini, OpenAI-compatible endpoints, the in-browser model, Jina web search |
 | `services/prompt.ts`, `services/json.ts` | Prompts, parsing and URL checks |
 | `lib/background.ts`, `public/sw-background.js` | Keep-alive, notifications, wake lock |
 | `services/notion.ts` | Table layout, photo upload, sync |

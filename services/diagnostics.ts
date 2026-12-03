@@ -1,6 +1,7 @@
 import { TEST_LABEL, makeTestPhoto } from '../lib/image';
 import { proxyFetch } from '../lib/proxyFetch';
 import * as ai from './ai';
+import { getOnDeviceModel } from './onDevice';
 import { searchWeb } from './search';
 import { Keys, Settings, providerProblem } from './settings';
 
@@ -27,6 +28,7 @@ function origin(): string {
 // ---------------------------------------------------------------------------
 
 function modelName(settings: Settings): string {
+  if (settings.provider === 'on-device') return getOnDeviceModel(settings.onDeviceModel).label;
   return settings.provider === 'gemini' ? settings.geminiModel : settings.openai.model;
 }
 
@@ -53,7 +55,7 @@ export async function testModel(settings: Settings, keys: Keys): Promise<TestRes
     }
     return {
       ok: false,
-      message: `${name} answered, but did not read the test label “${TEST_LABEL}”${seen.trim() ? ` (it returned: ${seen.trim().slice(0, 120)})` : ''}. It probably does not accept images. Choose a vision model.`,
+      message: `${name} answered, but did not read the test label “${TEST_LABEL}”${seen.trim() ? ` (it returned: ${seen.trim().slice(0, 120)})` : ''}. ${settings.provider === 'on-device' ? 'The model runs on this device but misread the label: try the larger model, or use Gemini.' : 'It probably does not accept images. Choose a vision model.'}`,
     };
   } catch (err: any) {
     return { ok: false, message: err?.message || 'The test request failed.' };

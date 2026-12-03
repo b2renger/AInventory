@@ -12,7 +12,7 @@ const KEYS_KEY = 'ainventory-keys';
 
 export type OutputLanguage = 'en' | 'fr';
 
-export type ProviderId = 'gemini' | 'openai-compatible';
+export type ProviderId = 'gemini' | 'openai-compatible' | 'on-device';
 
 /** Where the research step gets web results when the model cannot search itself. */
 export type WebSearchMode = 'jina' | 'none';
@@ -34,7 +34,9 @@ export interface Settings {
   geminiSearch: GeminiSearchMode;
 
   openai: OpenAICompatibleSettings;
-  /** Web results for the research step with an OpenAI-compatible provider. */
+  /** Id of the model run inside the browser (services/onDevice.ts). */
+  onDeviceModel: string;
+  /** Web results for the research step with a provider that cannot search itself. */
   webSearch: WebSearchMode;
 
   language: OutputLanguage;
@@ -164,6 +166,7 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiModel: DEFAULT_GEMINI_MODEL,
   geminiSearch: 'google',
   openai: { presetId: 'groq', baseUrl: OPENAI_PRESETS[0].baseUrl, model: '' },
+  onDeviceModel: 'visionpsy2-490m',
   webSearch: 'jina',
   language: 'en',
   currency: 'EUR',
@@ -196,7 +199,7 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 export function loadSettings(): Settings {
   const stored = readJson(SETTINGS_KEY) ?? {};
   const s: Settings = { ...DEFAULT_SETTINGS, ...stored, openai: { ...DEFAULT_SETTINGS.openai, ...(stored.openai ?? {}) } };
-  if (s.provider !== 'openai-compatible') s.provider = 'gemini';
+  if (s.provider !== 'openai-compatible' && s.provider !== 'on-device') s.provider = 'gemini';
   if (s.webSearch !== 'none') s.webSearch = 'jina';
   if (!['google', 'jina', 'none'].includes(s.geminiSearch)) s.geminiSearch = 'google';
   // Settings saved before this choice existed had an on/off switch.
@@ -247,6 +250,8 @@ export function providerProblem(settings: Settings, keys: Keys): string | null {
   if (settings.provider === 'gemini') {
     return keys.gemini ? null : 'Add your Gemini API key to analyse photos.';
   }
+  // The on-device model needs no key: it is downloaded when first used.
+  if (settings.provider === 'on-device') return null;
   const preset = getPreset(settings.openai.presetId);
   if (!settings.openai.baseUrl) return 'Set the endpoint URL in Settings.';
   if (!settings.openai.model) return 'Choose a model that accepts images in Settings.';

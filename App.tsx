@@ -11,6 +11,7 @@ import { batchIsActive, beginBatch, endBatch } from './lib/background';
 import * as ai from './services/ai';
 import { MAX_PHOTOS_PER_ITEM } from './services/gemini';
 import { downloadFile, exportFilename, fromJson, toCsv, toJson } from './services/export';
+import { OnDeviceState, getOnDeviceState, subscribeOnDevice } from './services/onDevice';
 import { Keys, Settings, loadKeys, loadSettings, providerProblem, saveKeys, saveSettings } from './services/settings';
 import { Item, isIncomplete, itemLabel, newItem } from './types';
 
@@ -51,6 +52,8 @@ const App: React.FC = () => {
   const [query, setQuery] = useState('');
   const [activeJobs, setActiveJobs] = useState(0);
   const [notice, setNotice] = useState('');
+  const [onDevice, setOnDevice] = useState<OnDeviceState>(() => getOnDeviceState());
+  useEffect(() => subscribeOnDevice(setOnDevice), []);
 
   // The async pipeline reads the latest values through refs: a job started
   // before a settings change or an edit must not work from a stale copy.
@@ -496,6 +499,19 @@ const App: React.FC = () => {
         )}
 
         <CaptureBar onAddPhotos={handleAddPhotos} />
+
+        {(onDevice.phase === 'downloading' || onDevice.phase === 'loading') && (
+          <div role="status" className="rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-3 text-sm">
+            <p>
+              {onDevice.phase === 'downloading'
+                ? `Downloading the on-device model… ${Math.round(onDevice.progress * 100)}%`
+                : 'Loading the on-device model into memory…'}
+            </p>
+            <div className="mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+              <div className="h-full bg-blue-600 transition-all" style={{ width: `${Math.round(onDevice.progress * 100)}%` }} />
+            </div>
+          </div>
+        )}
 
         {notice && (
           <div role="status" className="rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-3 text-sm flex items-start justify-between gap-3">

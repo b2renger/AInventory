@@ -1,7 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { listGeminiModels } from '../services/gemini';
 import { listOpenAICompatibleModels } from '../services/openaiCompatible';
 import { testModel, testNotion, testWebSearch } from '../services/diagnostics';
+import {
+  ON_DEVICE_MODELS,
+  OnDeviceState,
+  clearOnDeviceCache,
+  getOnDeviceModel,
+  getOnDeviceState,
+  hasWebGpu,
+  onDeviceCacheSizeMb,
+  preloadOnDevice,
+  subscribeOnDevice,
+} from '../services/onDevice';
 import { GEMINI_FALLBACK_MODELS, Keys, OPENAI_PRESETS, ProviderId, Settings, cleanKey, getPreset, presetName } from '../services/settings';
 import { NotifyState, notifyState, setNotifications } from '../lib/background';
 import { isLocalHost, LOCAL_PROXY } from '../lib/proxyFetch';
@@ -38,6 +49,11 @@ const PROVIDERS: { id: ProviderId; label: string; blurb: string }[] = [
     label: 'Other provider or local server',
     blurb: 'Groq, OpenRouter, Mistral, Ollama, LM Studio or any OpenAI-compatible endpoint. The model must accept images. It cannot search the web, so the app runs the search for it.',
   },
+  {
+    id: 'on-device',
+    label: 'On this device, in the browser (experimental)',
+    blurb: 'A small vision model downloaded once and run inside this browser. Photos never leave the device and no key is needed. Slower and less accurate than Gemini, and it may not run on every phone.',
+  },
 ];
 
 const WORKER_PLACEHOLDER = 'https://your-worker-name.workers.dev/?';
@@ -52,6 +68,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
   const [modelTest, setModelTest] = useState<TestState>(IDLE_TEST);
   const [searchTest, setSearchTest] = useState<TestState>(IDLE_TEST);
   const [notionTest, setNotionTest] = useState<TestState>(IDLE_TEST);
+
+  const [onDevice, setOnDevice] = useState<OnDeviceState>(() => getOnDeviceState());
+  const [cacheMb, setCacheMb] = useState(0);
+  useEffect(() => subscribeOnDevice(setOnDevice), []);
+  useEffect(() => {
+    if (draft.provider === 'on-device') void onDeviceCacheSizeMb().then(setCacheMb);
+  }, [draft.provider, onDevice.phase]);
+  const onDeviceModel = getOnDeviceModel(draft.onDeviceModel);
+  const downloadOnDevice = () => {
+    // The error, if any, is shown through the on-device state.
+    void preloadOnDevice(onDeviceModel.id).catch(() => undefined);
+  };
+  const deleteOnDevice = async () => {
+    if (!window.confirm('Delete the downloaded model files from this browser? They will be downloaded again when needed.')) return;
+    await clearOnDeviceCache().catch(() => undefined);
+    setCacheMb(await onDeviceCacheSizeMb());
+  };
 
   const origin = window.location.origin;
   const local = isLocalHost();
@@ -179,6 +212,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
         { label: 'Get a key (jina.ai)', href: 'https://jina.ai/api-dashboard' },
         { label: 'Step-by-step guide', href: guideUrl('jina-search') },
       ]} />
+    </div>
+  );
+
+  /** For the providers whose model cannot search by itself. */
+  const webSearchBlock = (
+    <div>
+      <label htmlFor="web-search" className={labelClass}>Web search for documentation and prices</label>
+      <select id="web-search" value={draft.webSearch} onChange={(e) => set({ webSearch: e.target.value as Settings['webSearch'] })} className={input}>
+        <option value="jina">Jina Search (s.jina.ai)</option>
+        <option value="none">None: description and tags only</option>
+      </select>
+      <p className={hint}>
+        These models cannot search the web. With Jina Search, the app searches for the brand and model, then gives the titles, links and snippets to your model. The brand and model of each object are sent to jina.ai.
+      </p>
+      {draft.webSearch === 'jina' && jinaKeyField}
     </div>
   );
 
@@ -364,24 +412,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, keys, on
                   {listMessage}
                 </div>
 
+                {webSearchBlock}
+              </div>
+            )}
+
+            {draft.provider === 'on-device' && (
+              <div className="mt-4 space-y-4">
                 <div>
-                  <label htmlFor="web-search" className={labelClass}>Web search for documentation and prices</label>
-                  <select id="web-search" value={draft.webSearch} onChange={(e) => set({ webSearch: e.target.value as Settings['webSearch'] })} className={input}>
-                    <option value="jina">Jina Search (s.jina.ai)</option>
-                    <option value="none">None: description and tags only</option>
+                  <label htmlFor="ondevice-model" className={labelClass}>Model</label>
+                  <select id="ondevice-model" value={onDeviceModel.id} onChange={(e) => set({ onDeviceModel: e.target.value })} className={input}>
+                    {ON_DEVICE_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
+                    ))}
                   </select>
-                  <p className={hint}>
-                    These models cannot search the web. With Jina Search, the app searches for the brand and model, then gives the titles, links and snippets to your model. The brand and model of each object are sent to jina.ai.
-                  </p>
-                  {draft.webSearch === 'jina' && jinaKeyField}
+                  <p className={hint}>{onDeviceModel.note}</p>
+                  <HelpLinks links={[
+                    { label: 'Model card (Hugging Face)', href: `https://huggingface.co/${onDeviceModel.repo}` },
+                    { label: 'Step-by-step guide', href: guideUrl('on-this-device') },
+                  ]} />
                 </div>
+
+                <ul className="list-disc pl-5 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <li>
+                    {hasWebGpu()
+                      ? 'This browser has WebGPU: the model will try to run on the graphics chip.'
+                      : 'This browser has no WebGPU: the model will run on the processor, which is much slower. Chrome on a recent Android phone or computer has WebGPU.'}
+                  </li>
+                  <li>The first use downloads about {onDeviceModel.sizeMb} MB from Hugging Face. Use Wi-Fi. The files stay in this browser’s storage{cacheMb > 0 ? ` (${cacheMb} MB stored now)` : ''}.</li>
+                  <li>Up to two photos per item are read. Keep the label close and sharp.</li>
+                  <li>This is an experiment: it has not been confirmed on phones. The test below tells you whether your device can run it.</li>
+                </ul>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={downloadOnDevice} disabled={onDevice.phase === 'downloading' || onDevice.phase === 'loading' || onDevice.phase === 'working'} className={smallButton}>
+                      {onDevice.phase === 'ready' && onDevice.modelId === onDeviceModel.id ? 'Model loaded' : 'Download and load the model'}
+                    </button>
+                    <button type="button" onClick={deleteOnDevice} disabled={onDevice.phase === 'downloading' || onDevice.phase === 'loading' || onDevice.phase === 'working'} className={smallButton}>
+                      Delete downloaded models
+                    </button>
+                  </div>
+                  {(onDevice.phase === 'downloading' || onDevice.phase === 'loading') && (
+                    <div>
+                      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div className="h-full bg-blue-600 transition-all" style={{ width: `${Math.round(onDevice.progress * 100)}%` }} />
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        {onDevice.phase === 'downloading' ? `Downloading… ${Math.round(onDevice.progress * 100)}%` : 'Loading the model into memory…'}
+                      </p>
+                    </div>
+                  )}
+                  {onDevice.phase === 'error' && <p className="text-xs text-red-600 dark:text-red-400">{onDevice.message}</p>}
+                </div>
+
+                {webSearchBlock}
               </div>
             )}
 
             <div className={`mt-4 space-y-3 ${divider}`}>
               <TestButton label="Test the model with a photo" busyLabel="Sending a test photo…" state={modelTest} onRun={runModelTest} />
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Sends one small generated picture of a label and checks that the model reads it. This is the only way to know a model accepts images.
+                {draft.provider === 'on-device'
+                  ? 'Downloads the model if needed, then reads one small generated picture of a label. This is the test of whether your device can run it; the first run can take a few minutes.'
+                  : 'Sends one small generated picture of a label and checks that the model reads it. This is the only way to know a model accepts images.'}
               </p>
               <TestButton label="Test the web search" busyLabel="Searching…" state={searchTest} onRun={runSearchTest} />
               <p className="text-xs text-slate-500 dark:text-slate-400">
