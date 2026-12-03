@@ -92,6 +92,10 @@ Then open http://localhost:3000.
 
 In the repository settings, set **Pages > Source** to **GitHub Actions**, then push to `main`. The workflow in `.github/workflows/deploy.yml` builds and publishes the site. The last number of the version shown in the app is the deployment counter.
 
+## Planned: a local-network version
+
+A desktop app that does the compute and holds the database on a local network, with the phone as the capture and editing device. Nothing is built yet; the design, the checks behind it and the open decisions are in [docs/LAN_PLAN.md](docs/LAN_PLAN.md).
+
 ## Layout
 
 | Path | Role |
